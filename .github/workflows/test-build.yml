@@ -2,13 +2,13 @@ name: Test build
 
 # Builds a branch or pull request to try out before it is merged and released:
 # an APK that installs over the released app, and optionally a server image
-# tagged pr-<number> (or branch-<name>). Nothing is tagged or released, and
-# `latest` doesn't move. Run by hand when a change needs trying on a device.
+# norish-test:pr-<number> (or :branch-<name>). Nothing is tagged or released,
+# and `latest` doesn't move. Run by hand when a change needs trying on a device.
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: Pull request number, or branch name.
+        description: Pull request number (built merged into its base), or branch name.
         required: true
         type: string
       docker:
@@ -40,8 +40,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # The builds sign the APK with the release key, so they run only code
-      # from this repository's own branches, never a pull request from a fork.
+      # The APK is signed with the release key, so this builds only code from
+      # this repository's own branches, never a pull request from a fork.
+      #
+      # A pull request builds as it would merge into its base: what lands, and
+      # with the fork's app identity even when the branch predates it. A branch
+      # builds as it is.
       - name: Resolve the commit
         id: resolve
         env:
@@ -49,28 +53,44 @@ jobs:
           TARGET: ${{ inputs.target }}
         run: |
           set -euo pipefail
-          if [[ "$TARGET" =~ ^[0-9]+$ ]]; then
-            pr=$(gh pr view "$TARGET" --repo "$GITHUB_REPOSITORY" --json isCrossRepository,headRefOid)
+          if [[ "$TARGET" =~ ^#?[0-9]+$ ]]; then
+            number="${TARGET#\#}"
+            # GitHub works out mergeability after a push; wait for it.
+            for _ in 1 2 3 4 5 6; do
+              pr=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
+                --json isCrossRepository,mergeable,potentialMergeCommit)
+              [ "$(jq -r .mergeable <<<"$pr")" != "UNKNOWN" ] && break
+              sleep 5
+            done
             if [ "$(jq -r .isCrossRepository <<<"$pr")" != "false" ]; then
-              echo "::error::#$TARGET comes from another repository; test builds run only this repository's branches."
+              echo "::error::#$number comes from another repository; test builds run only this repository's branches."
               exit 1
             fi
-            sha=$(jq -r .headRefOid <<<"$pr")
-            label="pr-$TARGET"
+            if [ "$(jq -r .mergeable <<<"$pr")" != "MERGEABLE" ]; then
+              echo "::error::#$number doesn't merge cleanly into its base. Rebase it, or build its branch by name."
+              exit 1
+            fi
+            sha=$(jq -r .potentialMergeCommit.oid <<<"$pr")
+            label="pr-$number"
           else
-            sha=$(git ls-remote --exit-code origin "refs/heads/$TARGET" | cut -f1) || {
+            # ls-remote matches patterns by suffix, so keep only the exact ref.
+            sha=$(git ls-remote origin "refs/heads/$TARGET" | awk -v r="refs/heads/$TARGET" '$2 == r { print $1 }')
+            if [ -z "$sha" ]; then
               echo "::error::No branch $TARGET in this repository."
               exit 1
-            }
+            fi
             # A Docker tag allows [A-Za-z0-9_.-], up to 128 characters.
             label="branch-$(tr -c 'A-Za-z0-9_.-' '-' <<<"$TARGET" | sed 's/-*$//' | cut -c1-100)"
           fi
+          # Test images get their own package and layer cache: they stay out of
+          # the tag list people pick releases from, and out of the cache releases
+          # build from.
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
           {
             echo "sha=$sha"
             echo "label=$label"
-            echo "image=ghcr.io/$OWNER/norish"
-            echo "cache-image=ghcr.io/$OWNER/norish-buildcache"
+            echo "image=ghcr.io/$OWNER/norish-test"
+            echo "cache-image=ghcr.io/$OWNER/norish-test-buildcache"
           } >> "$GITHUB_OUTPUT"
           echo "Building $sha as $label"
 
@@ -89,6 +109,10 @@ jobs:
     name: Docker image
     needs: resolve
     if: ${{ inputs.docker }}
+    # Two branch names can sanitise to one tag; one push at a time per tag.
+    concurrency:
+      group: test-image-${{ needs.resolve.outputs.label }}
+      cancel-in-progress: true
     uses: ./.github/workflows/_docker-build.yml
     secrets: inherit
     with:

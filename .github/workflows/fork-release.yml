@@ -130,6 +130,13 @@ jobs:
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
+      - name: Require EXPO_TOKEN
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Set the EXPO_TOKEN secret (FORK.md, Expo), or unset IOS_RELEASES."
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
 

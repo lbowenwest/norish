@@ -42,17 +42,30 @@ reuses the tag and release, and adds or replaces the APK.
 ## Test builds
 
 To try a change on a phone or a test server before merging it, run Actions →
-**Test build** with the pull request's number or a branch name. It builds an
-APK, and with **docker** ticked an image tagged `pr-<number>` (or
-`branch-<name>`). The run's summary says where to find them. Nothing is tagged
-or released, and `latest` doesn't move.
+**Test build** with the pull request's number or a branch name. A pull request
+builds as it would merge into its base, so it needs to merge cleanly; a branch
+builds as it is. It builds an APK, and with **docker** ticked an image
+`ghcr.io/lbowenwest/norish-test:pr-<number>` (or `:branch-<name>`), kept apart
+from the release images. The run's summary says where to find them. Nothing is
+tagged or released, and `latest` doesn't move.
 
 The APK uses the release signing key and a higher build number than any build
 before it, so it installs over the released app and keeps its data
 (`adb -d install -r norish-pr-12.apk` over USB, or open it on the phone). The
-next release installs over it in turn. Because the builds use the signing key,
-they run only branches of this repository, not pull requests from forks.
-Builds and releases share this one Android workflow (`_android-apk.yml`).
+next release installs over it in turn, but the current release no longer does:
+going back before then means uninstalling, which loses the app's data. Because
+the builds use the signing key, they run only branches of this repository, not
+pull requests from forks. Builds and releases share this one Android workflow
+(`_android-apk.yml`). It signs in a separate job that runs none of the branch's
+code, and refuses a commit that lacks the fork's `app.config.js`, such as a
+branch still on upstream's 0.28 (rebase it, or build its pull request).
+
+Builds from before this fork's app ID, such as `dev.norish.app` APKs sideloaded
+from an older branch, are a different app to Android. They don't update to
+`uk.tweakyllama.norish`, and the two keep separate data.
+
+Old test images stay in the `norish-test` package until deleted from its page
+under your GitHub profile → Packages.
 
 ## Staying in step with upstream
 
@@ -83,34 +96,53 @@ git tag -d $(git tag -l | grep -v -- '-tl\.')   # keeps only the fork's own tags
 git fetch upstream
 ```
 
-Upstream's release `v0.30.0` is then `upstream-tags/v0.30.0`.
+Upstream's release `v0.30.0` is then `upstream-tags/v0.30.0`. Never run
+`git fetch --tags upstream`: `--tags` overrides the setting and puts upstream's
+tags back in `refs/tags`, where a `git push --tags` would publish them. If it
+happens, run the `git tag -d` line again.
 
 ### The one-time move onto v0.29.0
 
+First check how upstream released it. If upstream merged `rc/0.29.0` rather than
+squashing it, the release already contains the rc's commits: there is nothing
+to move, and `v0.29.0` syncs like any later release (below), with no force-push.
+
 ```sh
 git fetch --multiple upstream origin
-git rev-parse origin/main   # note this commit: <old main>
-git switch -c sync/v0.29.0 origin/main
-git rebase --onto upstream-tags/v0.29.0 169abc907
-git push -u origin sync/v0.29.0
+git merge-base --is-ancestor 169abc907 upstream-tags/v0.29.0 && echo "merged: sync normally"
 ```
 
-Run a **Test build** of `sync/v0.29.0` and try it. Then replace `main` with it.
-The lease refuses the push if anything merged into `main` after you noted
-`<old main>`, so nothing is lost; if it refuses, start again from the top:
+Otherwise, move the fork's commits onto the release. Keep `main` as it was on a
+branch first, since branches cut from it need it later:
 
 ```sh
-git push --force-with-lease=main:<old main> origin sync/v0.29.0:main
+git push origin origin/main:refs/heads/archive/main-on-rc-0.29.0
+git switch -C sync/v0.29.0 origin/main
+git rebase --onto upstream-tags/v0.29.0 169abc907
+git push -u --force origin sync/v0.29.0
 ```
 
 The rebase replays the fork's commits one by one, including those from merged
-pull requests, so `main` comes out as a straight line on `v0.29.0`.
+pull requests, so `main` comes out as a straight line on `v0.29.0`. A pull
+request merged with conflicts has those conflicts to resolve again, since the
+merge commit that held the resolution isn't replayed.
+
+Run a **Test build** of `sync/v0.29.0` and try it. Then replace `main` with it.
+The lease refuses the push if anything merged into `main` since the archive
+branch was made, so nothing is lost. If it refuses, start again from the top,
+which moves the archive branch forward to the new `main`:
+
+```sh
+git push --force-with-lease=main:origin/archive/main-on-rc-0.29.0 origin sync/v0.29.0:main
+```
+
+Then update the "Now" line above, since `main` is on `v0.29.0`.
 
 ### Each later release
 
 ```sh
 git fetch --multiple upstream origin
-git switch -c sync/v0.30.0 origin/main
+git switch -C sync/v0.30.0 origin/main
 git merge --no-ff upstream-tags/v0.30.0   # resolve any conflicts and commit
 git push -u origin sync/v0.30.0
 ```
@@ -126,7 +158,7 @@ A branch cut from an older `main` moves onto the current one with
 `git rebase origin/main`. That includes branches still on upstream's 0.28
 `main`. The exception is a branch cut from `main` while it sat on
 `rc/0.29.0`, whose base the one-time move replaced. After the move it needs
-`git rebase --onto origin/main <old main> <branch>`. Resolve
+`git rebase --onto origin/main origin/archive/main-on-rc-0.29.0 <branch>`. Resolve
 conflicts where upstream changed the same code, and move any release-note entry
 to the page of the version `main` is now on, since the earlier pages are frozen.
 
@@ -140,7 +172,9 @@ The fork's commits keep to a few files so syncs stay small:
   Hub login runs only when its secret exists, the manifest job also logs in to
   GHCR, and the image's source label names the repository that built it.
 - `apps/mobile/app.config.js`: the app's identity (bundle ID, app group, EAS
-  project) and the Android build number. `app.json` is left as upstream has it.
+  project) and the Android build number, tested in
+  `apps/mobile/__tests__/fork-config.test.ts`. `app.json` is left as upstream
+  has it.
 - `apps/mobile/eas.json`: a `fork` submit profile for the fork's App Store
   Connect app.
 
