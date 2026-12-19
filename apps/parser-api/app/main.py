@@ -19,6 +19,9 @@ from recipe_scrapers._exceptions import NoSchemaFoundInWildMode
 from recipe_scrapers._exceptions import RecipeSchemaNotFound
 from recipe_scrapers._exceptions import RecipeScrapersExceptions
 from recipe_scrapers._exceptions import WebsiteNotImplementedError
+from recipe_scrapers._utils import normalize_string
+
+from .recipe_tabs import extract_tab_steps
 
 
 FailureCode = Literal[
@@ -328,6 +331,10 @@ def _fill_missing_instructions(scraper: Any, recipe: dict[str, Any]) -> None:
     recipe["instructions_list"] = [line for line in instructions.split("\n") if line]
 
 
+def _is_instruction_section(step: Any) -> bool:
+    return isinstance(step, dict) and "HowToSection" in str(step.get("@type"))
+
+
 def _keep_instruction_sections(scraper: Any, recipe: dict[str, Any]) -> None:
     """Hand over the page's schema.org steps as they are when they come in sections.
 
@@ -339,10 +346,49 @@ def _keep_instruction_sections(scraper: Any, recipe: dict[str, Any]) -> None:
     except Exception:
         return
 
-    if isinstance(steps, list) and any(
-        isinstance(step, dict) and "HowToSection" in str(step.get("@type")) for step in steps
-    ):
+    if isinstance(steps, list) and any(_is_instruction_section(step) for step in steps):
         recipe["recipeInstructions"] = steps
+
+
+def _is_empty_instruction_section(section: Any) -> bool:
+    if not _is_instruction_section(section) or section.get("item"):
+        return False
+
+    steps = section.get("itemListElement") or []
+    return isinstance(steps, list) and all(
+        isinstance(step, dict)
+        and "HowToStep" in str(step.get("@type"))
+        and not (step.get("itemListElement") or step.get("item"))
+        and not any(
+            normalize_string(value)
+            for field in ("text", "name")
+            if (value := _trimmed(step.get(field)))
+        )
+        for step in steps
+    )
+
+
+def _fill_missing_tab_instructions(recipe: dict[str, Any], html: str) -> None:
+    sections = recipe.get("recipeInstructions") or []
+    if not all(_is_empty_instruction_section(section) for section in sections):
+        return
+
+    # recipe-scrapers also emits an empty section's heading as a flat instruction.
+    headings = {
+        normalize_string(name)
+        for section in sections
+        if (name := _trimmed(section.get("name") or section.get("Name")))
+    }
+    instructions = (_trimmed(recipe.get("instructions")) or "").splitlines()
+    instructions.extend(recipe.get("instructions_list") or [])
+    if any((line := _trimmed(value)) and line not in headings for value in instructions):
+        return
+
+    ingredients = recipe.get("ingredients")
+    steps = extract_tab_steps(html, ingredients if isinstance(ingredients, list) else [])
+    if steps:
+        recipe.pop("recipeInstructions", None)
+        recipe.update(instructions="\n".join(steps), instructions_list=steps)
 
 
 def _map_failure_code(error: Exception) -> FailureCode:
@@ -391,6 +437,7 @@ def parse_recipe(request: ParseRequest) -> ParseResponse:
         recipe = scraper.to_json()
         _fill_missing_instructions(scraper, recipe)
         _keep_instruction_sections(scraper, recipe)
+        _fill_missing_tab_instructions(recipe, request.html)
 
         logger.info(
             "parser scrape success url=%s scraper=%s mode=%s",
