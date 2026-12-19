@@ -121,6 +121,13 @@ jobs:
           name: ${{ inputs.artifact-name }}-unsigned
           path: ${{ runner.temp }}/unsigned
 
+      # sdkmanager needs a JDK; the same one the build uses.
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Install build tools
         run: |
           sdkmanager --licenses < <(yes) >/dev/null
