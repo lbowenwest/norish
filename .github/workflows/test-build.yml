@@ -1,0 +1,131 @@
+name: Test build
+
+# Builds a branch or pull request to try out before it is merged and released:
+# an APK that installs over the released app, and optionally a server image
+# tagged pr-<number> (or branch-<name>). Nothing is tagged or released, and
+# `latest` doesn't move. Run by hand when a change needs trying on a device.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Pull request number, or branch name.
+        required: true
+        type: string
+      docker:
+        description: Also publish a server image for this build.
+        type: boolean
+        default: false
+
+concurrency:
+  group: test-build-${{ inputs.target }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  # The optional image and its layer cache go to GHCR under GITHUB_TOKEN.
+  packages: write
+
+jobs:
+  resolve:
+    name: Resolve ${{ inputs.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      label: ${{ steps.resolve.outputs.label }}
+      image: ${{ steps.resolve.outputs.image }}
+      cache-image: ${{ steps.resolve.outputs.cache-image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The builds sign the APK with the release key, so they run only code
+      # from this repository's own branches, never a pull request from a fork.
+      - name: Resolve the commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET" =~ ^[0-9]+$ ]]; then
+            pr=$(gh pr view "$TARGET" --repo "$GITHUB_REPOSITORY" --json isCrossRepository,headRefOid)
+            if [ "$(jq -r .isCrossRepository <<<"$pr")" != "false" ]; then
+              echo "::error::#$TARGET comes from another repository; test builds run only this repository's branches."
+              exit 1
+            fi
+            sha=$(jq -r .headRefOid <<<"$pr")
+            label="pr-$TARGET"
+          else
+            sha=$(git ls-remote --exit-code origin "refs/heads/$TARGET" | cut -f1) || {
+              echo "::error::No branch $TARGET in this repository."
+              exit 1
+            }
+            # A Docker tag allows [A-Za-z0-9_.-], up to 128 characters.
+            label="branch-$(tr -c 'A-Za-z0-9_.-' '-' <<<"$TARGET" | sed 's/-*$//' | cut -c1-100)"
+          fi
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "sha=$sha"
+            echo "label=$label"
+            echo "image=ghcr.io/$OWNER/norish"
+            echo "cache-image=ghcr.io/$OWNER/norish-buildcache"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $sha as $label"
+
+  android:
+    name: Android APK
+    needs: resolve
+    uses: ./.github/workflows/_android-apk.yml
+    secrets: inherit
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      apk-name: norish-${{ needs.resolve.outputs.label }}.apk
+      artifact-name: norish-${{ needs.resolve.outputs.label }}-apk
+      retention-days: 14
+
+  docker:
+    name: Docker image
+    needs: resolve
+    if: ${{ inputs.docker }}
+    uses: ./.github/workflows/_docker-build.yml
+    secrets: inherit
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      push: true
+      primary-image: ${{ needs.resolve.outputs.image }}
+      cache-image: ${{ needs.resolve.outputs.cache-image }}
+      tags: ${{ needs.resolve.outputs.label }}
+
+  summary:
+    name: Summary
+    needs: [resolve, android, docker]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Write summary
+        env:
+          SHA: ${{ needs.resolve.outputs.sha }}
+          LABEL: ${{ needs.resolve.outputs.label }}
+          IMAGE: ${{ needs.resolve.outputs.image }}
+          ANDROID: ${{ needs.android.result }}
+          DOCKER: ${{ needs.docker.result }}
+        run: |
+          {
+            echo "### Test build $LABEL"
+            echo
+            echo "Commit \`$SHA\`."
+            echo
+            if [ "$ANDROID" = "success" ]; then
+              echo "- **Android:** download \`norish-$LABEL-apk\` from this run's artifacts, unzip it and install the APK. It installs over the released app and keeps its data."
+            else
+              echo "- **Android:** build $ANDROID."
+            fi
+            case "$DOCKER" in
+              success) echo "- **Server:** \`$IMAGE:$LABEL\`" ;;
+              skipped) ;;
+              *) echo "- **Server:** build $DOCKER." ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"

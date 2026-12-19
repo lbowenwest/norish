@@ -1,0 +1,110 @@
+name: Reusable Android APK
+
+# The fork's one way to build the Android app: releases (fork-release.yml) and
+# test builds (test-build.yml) both call it, so every APK is signed with the
+# same key and installs over the others.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit, branch or tag to build. Empty builds the commit the caller runs on.
+        required: false
+        type: string
+        default: ""
+      apk-name:
+        description: File name of the signed APK, e.g. norish-0.29.0-tl.1.apk.
+        required: true
+        type: string
+      artifact-name:
+        description: Name of the workflow artifact holding the APK.
+        required: true
+        type: string
+      retention-days:
+        description: How long the artifact is kept.
+        required: false
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Build and sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require the signing secrets
+        env:
+          KEYSTORE: ${{ secrets.NORISH_ANDROID_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.NORISH_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::Set NORISH_ANDROID_KEYSTORE_B64 and NORISH_ANDROID_KEYSTORE_PASSWORD (FORK.md)."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup toolchain and install dependencies
+        uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/mobile..."
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --licenses < <(yes) >/dev/null
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+
+      # Android installs an APK over another only with a higher version code,
+      # and releases and test builds come from different workflows, so neither
+      # run number works. Minutes since 2025-01-01 rise across both, so a test
+      # build installs over a release and the next release over the test build.
+      - name: Build release APK
+        working-directory: apps/mobile
+        env:
+          EXPO_OFFLINE: "1"
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          NORISH_ANDROID_VERSION_CODE=$(( ($(date +%s) - 1735689600) / 60 ))
+          export NORISH_ANDROID_VERSION_CODE
+          echo "Android version code $NORISH_ANDROID_VERSION_CODE"
+          pnpm exec expo prebuild --platform android --no-install
+          cd android
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+
+      - name: Sign and verify the APK
+        env:
+          NORISH_ANDROID_KEYSTORE_B64: ${{ secrets.NORISH_ANDROID_KEYSTORE_B64 }}
+          NORISH_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.NORISH_ANDROID_KEYSTORE_PASSWORD }}
+          APK: ${{ runner.temp }}/${{ inputs.apk-name }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore="$(mktemp)"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$NORISH_ANDROID_KEYSTORE_B64" | base64 --decode > "$keystore"
+          unset NORISH_ANDROID_KEYSTORE_B64
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$apksigner" sign --v4-signing-enabled false --ks-type PKCS12 --ks "$keystore" \
+            --ks-pass env:NORISH_ANDROID_KEYSTORE_PASSWORD --out "$APK" \
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          "$apksigner" verify "$APK"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ runner.temp }}/${{ inputs.apk-name }}
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}

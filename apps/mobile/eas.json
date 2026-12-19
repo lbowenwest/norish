@@ -10,16 +10,6 @@
       "env": {
         "EAS_BUILD_PROFILE": "production"
       }
-    },
-    "apk": {
-      "extends": "production",
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "env": {
-        "EAS_BUILD_PROFILE": "apk"
-      }
     }
   },
   "submit": {

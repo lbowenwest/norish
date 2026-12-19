@@ -18,7 +18,7 @@ allow prereleases (for a Flux `ImagePolicy`, a range such as `>=0.0.0-0`).
 [latest release](https://github.com/lbowenwest/norish/releases/latest) and allow
 installs from your browser when Android asks. For updates, add this repository
 to [Obtainium](https://github.com/ImranR98/Obtainium), which installs each new
-release's APK.
+release's APK. The APK is built for 64-bit ARM phones.
 
 **iOS.** Ask for an invite. Testers join through TestFlight once iOS releases
 are set up (below).
@@ -32,46 +32,117 @@ Actions → **Fork release** → Run workflow on `main`. The run:
    `N` counts up per version;
 3. publishes `ghcr.io/lbowenwest/norish:<version>-tl.N` and `:latest` for amd64
    and arm64;
-4. builds the APK on EAS and, with `IOS_RELEASES` set, sends an iOS build to
-   TestFlight;
+4. builds and signs the APK and, with `IOS_RELEASES` set, sends an iOS build
+   through EAS to TestFlight;
 5. creates the GitHub Release with the APK attached.
 
 Untick **mobile** to release only the image. A second run on the same commit
 reuses the tag and release, and adds or replaces the APK.
 
+## Test builds
+
+To try a change on a phone or a test server before merging it, run Actions →
+**Test build** with the pull request's number or a branch name. It builds an
+APK, and with **docker** ticked an image tagged `pr-<number>` (or
+`branch-<name>`). The run's summary says where to find them. Nothing is tagged
+or released, and `latest` doesn't move.
+
+The APK uses the release signing key and a higher build number than any build
+before it, so it installs over the released app and keeps its data
+(`adb -d install -r norish-pr-12.apk` over USB, or open it on the phone). The
+next release installs over it in turn. Because the builds use the signing key,
+they run only branches of this repository, not pull requests from forks.
+Builds and releases share this one Android workflow (`_android-apk.yml`).
+
 ## Staying in step with upstream
 
-Upstream publishes releases rarely but works in the open on `rc/<version>`
-branches, so `main` here is upstream's newest `rc/*` branch with this fork's
-commits on top. The branch `upstream-base` records which upstream commit that is.
+Upstream publishes final releases (`v0.29.0`) every few weeks and works between
+them on `rc/<version>` branches, which it squash-merges into its `main`. An rc's
+commits and the release made from it are different commits with the same
+changes, so the fork takes only one of them:
 
-Upstream squash-merges each rc into its `main` and cuts the next rc from there,
-so a new rc doesn't contain the old one's commits, and merging it would
-conflict on everything the old rc changed. Instead, move the fork's commits
-onto the new base:
+- **Now:** `main` is upstream's `rc/0.29.0` at `v0.29.0-rc.10` (`169abc907`), plus
+  this fork's commits.
+- **Once, when upstream ships `v0.29.0`:** move the fork's commits onto it (below)
+  and force-push `main`.
+- **From then on:** merge each upstream release tag (`v0.30.0`, `v0.31.0`, …) into
+  `main` through a sync pull request. Never merge upstream's `rc/*` branches or
+  `-rc.N` tags, and never force-push `main` again.
+
+### Keep upstream's tags out of the fork
+
+Upstream's tags never go to `origin`. Upstream's release workflows and ours both
+find tags by name, and the fork's tags and GitHub Releases should be its own. Set
+the `upstream` remote, once per clone, to fetch upstream's tags into a namespace
+`git push --tags` doesn't touch, and delete the copies a plain fetch already made:
+
+```sh
+git config remote.upstream.tagOpt --no-tags
+git config --add remote.upstream.fetch '+refs/tags/*:refs/upstream-tags/*'
+git tag -d $(git tag -l | grep -v -- '-tl\.')   # keeps only the fork's own tags
+git fetch upstream
+```
+
+Upstream's release `v0.30.0` is then `upstream-tags/v0.30.0`.
+
+### The one-time move onto v0.29.0
 
 ```sh
 git fetch --multiple upstream origin
-git switch main
-git merge --ff-only origin/main   # start from what GitHub has, or the push drops it
-git rebase --onto upstream/rc/<newest version> origin/upstream-base
-git push --atomic --force-with-lease origin \
-  main upstream/rc/<newest version>:refs/heads/upstream-base
+git rev-parse origin/main   # note this commit: <old main>
+git switch -c sync/v0.29.0 origin/main
+git rebase --onto upstream-tags/v0.29.0 169abc907
+git push -u origin sync/v0.29.0
 ```
 
-The same steps pick up new commits on the current rc. Rebase any open fork
-branches onto the new `main` afterwards.
+Run a **Test build** of `sync/v0.29.0` and try it. Then replace `main` with it.
+The lease refuses the push if anything merged into `main` after you noted
+`<old main>`, so nothing is lost; if it refuses, start again from the top:
 
-The fork's commits keep to a few files so the rebase stays clean:
+```sh
+git push --force-with-lease=main:<old main> origin sync/v0.29.0:main
+```
 
-- `.github/workflows/fork-release.yml` and this file, which upstream doesn't have.
-- `.github/workflows/_docker-build.yml`: the Docker Hub login runs only when its
-  secret exists, the manifest job also logs in to GHCR, and the image's source
-  label names the repository that built it.
+The rebase replays the fork's commits one by one, including those from merged
+pull requests, so `main` comes out as a straight line on `v0.29.0`.
+
+### Each later release
+
+```sh
+git fetch --multiple upstream origin
+git switch -c sync/v0.30.0 origin/main
+git merge --no-ff upstream-tags/v0.30.0   # resolve any conflicts and commit
+git push -u origin sync/v0.30.0
+```
+
+Open a pull request into `main`, run a **Test build** of it, and merge it with
+**Create a merge commit**. Squash or rebase merging would drop upstream's history
+from `main`, and the next sync would conflict on everything again. Then release
+as usual.
+
+### Bringing older branches along
+
+A branch cut from an older `main` moves onto the current one with
+`git rebase origin/main`. That includes branches still on upstream's 0.28
+`main`. The exception is a branch cut from `main` while it sat on
+`rc/0.29.0`, whose base the one-time move replaced. After the move it needs
+`git rebase --onto origin/main <old main> <branch>`. Resolve
+conflicts where upstream changed the same code, and move any release-note entry
+to the page of the version `main` is now on, since the earlier pages are frozen.
+
+### What the fork changes
+
+The fork's commits keep to a few files so syncs stay small:
+
+- `.github/workflows/fork-release.yml`, `test-build.yml`, `_android-apk.yml` and
+  this file, which upstream doesn't have.
+- `.github/workflows/_docker-build.yml`: it can build a given commit, the Docker
+  Hub login runs only when its secret exists, the manifest job also logs in to
+  GHCR, and the image's source label names the repository that built it.
 - `apps/mobile/app.config.js`: the app's identity (bundle ID, app group, EAS
-  project). `app.json` is left as upstream has it.
-- `apps/mobile/eas.json`: an `apk` build profile, and a `fork` submit profile
-  for the fork's App Store Connect app.
+  project) and the Android build number. `app.json` is left as upstream has it.
+- `apps/mobile/eas.json`: a `fork` submit profile for the fork's App Store
+  Connect app.
 
 Upstream's own release, docs, landing, browser-image and nutrition workflows
 publish to upstream's accounts. They stay in the repository but are disabled
@@ -81,11 +152,10 @@ here in Actions settings, so they don't touch the files.
 
 ### GitHub
 
-1. Put the fork's `main` on upstream's rc with the fork's commits, and record
-   that base. The fork branch was cut from `upstream/rc/0.29.0` at `169abc907`:
+1. Put the fork's `main` on this work. It fast-forwards from upstream's 0.28
+   `main`:
    ```sh
-   git push --atomic --force-with-lease origin \
-     fork/release-pipeline:main 169abc907:refs/heads/upstream-base
+   git push origin fork/release-pipeline:main
    ```
 2. Enable Actions on the fork (Actions tab).
 3. Disable the upstream-only workflows:
@@ -95,11 +165,27 @@ here in Actions settings, so they don't touch the files.
      gh workflow disable "$w" -R lbowenwest/norish
    done
    ```
-4. After the first release, open the `norish` package under your GitHub
-   profile → Packages and make it public, or give your infrastructure a token
-   with `read:packages`.
+4. After the first release or test image, open the `norish` package under your
+   GitHub profile → Packages and make it public, or give your infrastructure a
+   token with `read:packages`.
 
-### Expo (Android, and the iOS builds)
+### Android signing key
+
+Every APK, release or test, is signed with one PKCS12 key held in two repository
+secrets. Make one if you don't have one already:
+
+```sh
+keytool -genkeypair -storetype PKCS12 -keystore norish-release.p12 \
+  -alias norish -keyalg RSA -keysize 4096 -validity 10000
+base64 -i norish-release.p12 | gh secret set NORISH_ANDROID_KEYSTORE_B64 -R lbowenwest/norish
+gh secret set NORISH_ANDROID_KEYSTORE_PASSWORD -R lbowenwest/norish
+```
+
+Keep the `.p12` file and its password somewhere safe outside the repository.
+Android installs an update only when it is signed with the same key, so losing
+it means everyone uninstalls the app (and its data) to move to a new one.
+
+### Expo (iOS builds)
 
 1. Create an Expo account, then in `apps/mobile` run `npx eas-cli@28.2.0 init`.
    It creates the project and prints its ID, then stops with an error because
@@ -109,10 +195,6 @@ here in Actions settings, so they don't touch the files.
    then commit.
 2. Create an access token (expo.dev → Account settings → Access tokens) and
    store it as the repository secret `EXPO_TOKEN`.
-
-The first Android build generates the signing key, and EAS keeps it. Every APK
-is signed with it, so installed copies update in place. Don't delete it from
-EAS.
 
 ### Apple (iOS)
 

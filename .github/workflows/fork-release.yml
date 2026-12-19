@@ -3,13 +3,14 @@ name: Fork release
 # This fork's releases. Upstream's release workflows publish to upstream's Docker
 # Hub and are disabled on the fork (FORK.md). A manual run on main gates on the
 # same checks, tags v<version>-<suffix>.N, publishes the image to GHCR, builds the
-# Android APK on EAS, and creates a GitHub Release carrying both. iOS goes to
-# TestFlight once IOS_RELEASES is set.
+# Android APK, and creates a GitHub Release carrying both. iOS goes to TestFlight
+# through EAS once IOS_RELEASES is set. For a build to try out without releasing
+# it, use test-build.yml.
 on:
   workflow_dispatch:
     inputs:
       mobile:
-        description: Build the mobile apps (needs the EXPO_TOKEN secret).
+        description: Build the mobile apps (the APK, and iOS when IOS_RELEASES is set).
         type: boolean
         default: true
 
@@ -23,7 +24,8 @@ permissions:
   packages: write
 
 env:
-  # eas-cli evaluates app.config.js, so it runs after the mobile workspace install.
+  # For iOS. eas-cli evaluates app.config.js, so it runs after the mobile
+  # workspace install.
   EAS_CLI: eas-cli@28.2.0
 
 jobs:
@@ -61,8 +63,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # The suffix keeps the fork's tags apart from upstream's v<version> and
-      # v<version>-rc.N, which the fork also carries.
+      # The suffix keeps the fork's version names apart from upstream's
+      # v<version> and v<version>-rc.N. The fork doesn't carry upstream's tags
+      # (FORK.md), but a release is still named for the upstream one it builds on.
       - name: Compute and push tag
         id: tag
         env:
@@ -107,48 +110,11 @@ jobs:
     name: Android APK
     needs: tag
     if: ${{ inputs.mobile }}
-    runs-on: ubuntu-latest
-    # EAS's free tier queues builds; the wait is mostly that queue.
-    timeout-minutes: 120
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      APK: norish-${{ needs.tag.outputs.image-tag }}.apk
-    steps:
-      - name: Require EXPO_TOKEN
-        run: |
-          if [ -z "$EXPO_TOKEN" ]; then
-            echo "::error::EXPO_TOKEN is not set. Set it up as FORK.md describes, or run again with mobile off."
-            exit 1
-          fi
-
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup toolchain and install dependencies
-        uses: ./tooling/github/setup
-        with:
-          install-filter: "@norish/mobile..."
-
-      - name: Build on EAS
-        working-directory: apps/mobile
-        # The output goes outside the checkout: eas.json's requireCommit makes
-        # eas-cli abort on any untracked file, the redirect's included.
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/eas-build.json"
-          npx --yes "$EAS_CLI" build --platform android --profile apk \
-            --non-interactive --wait --json > "$out"
-          url=$(jq -r '.[0].artifacts.buildUrl // empty' "$out")
-          test -n "$url" || { echo "::error::The EAS build returned no APK URL."; cat "$out"; exit 1; }
-          curl -fsSL "$url" -o "$RUNNER_TEMP/$APK"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-apk
-          path: ${{ runner.temp }}/${{ env.APK }}
-          if-no-files-found: error
-          retention-days: 7
+    uses: ./.github/workflows/_android-apk.yml
+    secrets: inherit
+    with:
+      apk-name: norish-${{ needs.tag.outputs.image-tag }}.apk
+      artifact-name: android-apk
 
   # Starts the build and returns; EAS submits to TestFlight when the build
   # finishes, and that progress shows on expo.dev rather than here. Waits for

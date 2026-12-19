@@ -3,6 +3,13 @@ name: Reusable Docker Build
 on:
   workflow_call:
     inputs:
+      ref:
+        description: >-
+          Commit, branch or tag to build. Empty builds the commit the caller
+          runs on.
+        required: false
+        type: string
+        default: ""
       push:
         description: "Push the built image and assemble a multi-arch manifest."
         required: false
@@ -70,6 +77,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Free up disk space
         run: |

@@ -44,11 +44,24 @@ const withForkIdentity = ({ owner: _upstreamOwner, extra = {}, ...config }) => {
   };
 };
 
+// The fork's APK builds (.github/workflows/_android-apk.yml) set the version code, which
+// must rise with every build for one APK to install over another.
+const androidVersionCode = () => {
+  const code = process.env.NORISH_ANDROID_VERSION_CODE;
+  if (code === undefined) return undefined;
+  if (!/^[1-9]\d*$/.test(code) || Number(code) > 2_100_000_000) {
+    throw new Error("NORISH_ANDROID_VERSION_CODE must be an integer from 1 to 2100000000");
+  }
+  return Number(code);
+};
+
 module.exports = ({ config }) => {
   const forked = withForkIdentity(config);
+  const versionCode = androidVersionCode();
   return {
     ...forked,
     version,
+    ...(versionCode !== undefined && { android: { ...forked.android, versionCode } }),
     // iOS stays on the version Apple reviewed: a new one sends TestFlight builds back to review.
     ios: { ...forked.ios, version: "0.28.0" },
   };
