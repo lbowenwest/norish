@@ -1,7 +1,7 @@
 name: Test build
 
 # Builds a branch or pull request to try out before it is merged and released:
-# an APK that installs over the released app, and optionally a server image
+# an APK that installs over the current release, and optionally a server image
 # norish-test:pr-<number> (or :branch-<name>). Nothing is tagged or released,
 # and `latest` doesn't move. Run by hand when a change needs trying on a device.
 on:
@@ -66,10 +66,15 @@ jobs:
               echo "::error::#$number comes from another repository; test builds run only this repository's branches."
               exit 1
             fi
-            if [ "$(jq -r .mergeable <<<"$pr")" != "MERGEABLE" ]; then
-              echo "::error::#$number doesn't merge cleanly into its base. Rebase it, or build its branch by name."
-              exit 1
-            fi
+            case "$(jq -r .mergeable <<<"$pr")" in
+              MERGEABLE) ;;
+              UNKNOWN)
+                echo "::error::GitHub hasn't worked out whether #$number merges yet. Run the build again in a minute."
+                exit 1 ;;
+              *)
+                echo "::error::#$number doesn't merge cleanly into its base. Rebase it, or build its branch by name."
+                exit 1 ;;
+            esac
             sha=$(jq -r .potentialMergeCommit.oid <<<"$pr")
             label="pr-$number"
           else
@@ -122,6 +127,23 @@ jobs:
       cache-image: ${{ needs.resolve.outputs.cache-image }}
       tags: ${{ needs.resolve.outputs.label }}
 
+  # Each cache export replaces its arch tag and orphans the previous one.
+  # Upstream's weekly cleanup prunes only the release cache, so the test
+  # cache prunes itself. Untagged only: the tags the builds read survive.
+  prune-cache:
+    name: Prune test cache
+    needs: docker
+    if: ${{ needs.docker.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete untagged cache versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: norish-test-buildcache
+          package-type: container
+          delete-only-untagged-versions: "true"
+
   summary:
     name: Summary
     needs: [resolve, android, docker]
@@ -143,7 +165,7 @@ jobs:
             echo "Commit \`$SHA\`."
             echo
             if [ "$ANDROID" = "success" ]; then
-              echo "- **Android:** download \`norish-$LABEL-apk\` from this run's artifacts, unzip it and install the APK. It installs over the released app and keeps its data."
+              echo "- **Android:** download \`norish-$LABEL-apk\` from this run's artifacts, unzip it and install the APK. It installs over any build of the fork made before it, the current release included, and keeps its data."
             else
               echo "- **Android:** build $ANDROID."
             fi

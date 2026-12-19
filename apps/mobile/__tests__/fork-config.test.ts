@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -33,6 +34,15 @@ describe("fork app identity", () => {
       "group.uk.tweakyllama.norish",
     ]);
     expect(widgets[1].groupIdentifier).toBe("group.uk.tweakyllama.norish");
+  });
+
+  // The APK workflow refuses an APK whose app ID isn't this one.
+  it("is the app ID the APK build checks for", () => {
+    const workflow = readFileSync(
+      path.join(mobile, "../../.github/workflows/_android-apk.yml"),
+      "utf8"
+    );
+    expect(workflow).toContain(`APP_ID: ${config.android.package}\n`);
   });
 
   it("drops upstream's EAS owner and project", () => {

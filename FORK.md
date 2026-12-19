@@ -50,7 +50,7 @@ from the release images. The run's summary says where to find them. Nothing is
 tagged or released, and `latest` doesn't move.
 
 The APK uses the release signing key and a higher build number than any build
-before it, so it installs over the released app and keeps its data
+started before it, so it installs over the current release and keeps its data
 (`adb -d install -r norish-pr-12.apk` over USB, or open it on the phone). The
 next release installs over it in turn, but the current release no longer does:
 going back before then means uninstalling, which loses the app's data. Because
@@ -199,9 +199,10 @@ here in Actions settings, so they don't touch the files.
      gh workflow disable "$w" -R lbowenwest/norish
    done
    ```
-4. After the first release or test image, open the `norish` package under your
-   GitHub profile → Packages and make it public, or give your infrastructure a
-   token with `read:packages`.
+4. After the first release, open the `norish` package under your GitHub profile
+   → Packages and make it public, or give your infrastructure a token with
+   `read:packages`. Do the same for `norish-test` after the first test image, if
+   a test server pulls it.
 
 ### Android signing key
 
