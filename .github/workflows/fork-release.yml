@@ -152,12 +152,12 @@ jobs:
 
   # Starts the build and returns; EAS submits to TestFlight when the build
   # finishes, and that progress shows on expo.dev rather than here. Waits for
-  # the image so a failed release sends no build to testers. The `fork` submit
-  # profile holds the fork's App Store Connect app ID (FORK.md); `production`
-  # is upstream's.
+  # the image and the APK, the release's own gates, so a release that fails
+  # sends no build to testers. The `fork` submit profile holds the fork's App
+  # Store Connect app ID (FORK.md); `production` is upstream's.
   ios:
     name: iOS to TestFlight
-    needs: [tag, docker]
+    needs: [tag, docker, android]
     if: ${{ inputs.mobile && vars.IOS_RELEASES == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -171,6 +171,15 @@ jobs:
         uses: ./tooling/github/setup
         with:
           install-filter: "@norish/mobile..."
+
+      # eas-cli reads the submit profile only after the build, so without this
+      # a missing app ID costs a whole iOS build before it fails.
+      - name: Require the fork's App Store Connect app ID
+        run: |
+          if ! jq -e '.submit.fork.ios.ascAppId' apps/mobile/eas.json >/dev/null; then
+            echo "::error::Set submit.fork.ios.ascAppId in apps/mobile/eas.json (FORK.md, Apple step 2)."
+            exit 1
+          fi
 
       - name: Build on EAS and submit
         working-directory: apps/mobile

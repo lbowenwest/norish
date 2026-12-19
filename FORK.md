@@ -51,11 +51,12 @@ conflict on everything the old rc changed. Instead, move the fork's commits
 onto the new base:
 
 ```sh
-git fetch upstream origin
+git fetch --multiple upstream origin
 git switch main
+git merge --ff-only origin/main   # start from what GitHub has, or the push drops it
 git rebase --onto upstream/rc/<newest version> origin/upstream-base
-git push --force-with-lease origin main
-git push --force origin upstream/rc/<newest version>:refs/heads/upstream-base
+git push --atomic --force-with-lease origin \
+  main upstream/rc/<newest version>:refs/heads/upstream-base
 ```
 
 The same steps pick up new commits on the current rc. Rebase any open fork
@@ -80,15 +81,21 @@ here in Actions settings, so they don't touch the files.
 
 ### GitHub
 
-1. Enable Actions on the fork (Actions tab).
-2. Disable the upstream-only workflows:
+1. Put the fork's `main` on upstream's rc with the fork's commits, and record
+   that base. The fork branch was cut from `upstream/rc/0.29.0` at `169abc907`:
+   ```sh
+   git push --atomic --force-with-lease origin \
+     fork/release-pipeline:main 169abc907:refs/heads/upstream-base
+   ```
+2. Enable Actions on the fork (Actions tab).
+3. Disable the upstream-only workflows:
    ```sh
    for w in release-build.yml rc-release-build.yml browser-images.yml \
             docs-deploy.yml landing-deploy.yml nutrition-sources.yml; do
      gh workflow disable "$w" -R lbowenwest/norish
    done
    ```
-3. After the first release, open the `norish` package under your GitHub
+4. After the first release, open the `norish` package under your GitHub
    profile → Packages and make it public, or give your infrastructure a token
    with `read:packages`.
 
