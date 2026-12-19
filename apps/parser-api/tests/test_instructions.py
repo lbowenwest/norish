@@ -268,22 +268,26 @@ class ParserInstructionsTests(unittest.TestCase):
         self.assertFalse(response.preserveRepeatedSteps)
         self.assertEqual(response.recipe["instructions_list"], ["Serve warm."])
 
-    def test_recovers_steps_when_a_supported_site_inherits_schema_instructions(self) -> None:
+    def test_recovers_steps_when_a_supported_scraper_reads_schema_instructions(self) -> None:
         section = {"@type": "HowToSection", "name": "For the beans", "itemListElement": []}
         recipe = {**RECIPE, "recipeInstructions": [section]}
-        response = parse_recipe(
-            ParseRequest(
-                url="https://www.allrecipes.com/recipe/herbed-beans/",
-                html=_page(recipe, NUMBERED_PANELS),
-            )
-        )
+        for url in (
+            "https://www.allrecipes.com/recipe/herbed-beans/",
+            "https://app.samsungfood.com/recipes/herbed-beans",
+            "https://allnutritious.com/herbed-beans/",
+        ):
+            with self.subTest(url=url):
+                response = parse_recipe(
+                    ParseRequest(url=url, html=_page(recipe, NUMBERED_PANELS))
+                )
 
-        assert response.ok, response
-        self.assertTrue(response.preserveRepeatedSteps)
-        self.assertEqual(
-            response.recipe["instructions_list"],
-            ["Drain the beans. Keep a little liquid.", "Stir in the parsley."],
-        )
+                assert response.ok, response
+                self.assertEqual(response.parser.mode, "supported")
+                self.assertTrue(response.preserveRepeatedSteps)
+                self.assertEqual(
+                    response.recipe["instructions_list"],
+                    ["Drain the beans. Keep a little liquid.", "Stir in the parsley."],
+                )
 
     def test_recovers_panel_steps_when_schema_has_only_empty_sections(self) -> None:
         for section in (

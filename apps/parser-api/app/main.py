@@ -7,7 +7,6 @@ import re
 import signal
 import threading
 import time
-from inspect import unwrap
 from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
@@ -16,7 +15,6 @@ from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 from recipe_scrapers import scrape_html
 from recipe_scrapers.__version__ import __version__ as RECIPE_SCRAPERS_VERSION
-from recipe_scrapers._abstract import AbstractScraper
 from recipe_scrapers._exceptions import NoSchemaFoundInWildMode
 from recipe_scrapers._exceptions import RecipeSchemaNotFound
 from recipe_scrapers._exceptions import RecipeScrapersExceptions
@@ -404,15 +402,29 @@ def _fill_missing_tab_instructions(
     return bool(steps)
 
 
-def _has_site_instructions(scraper: Any, recipe: dict[str, Any]) -> bool:
-    # recipe-scrapers wraps inherited methods to fill them from Schema.org.
-    # Only a scraper with its own implementation can supply independent steps.
-    scraper_type = type(scraper)
-    return any(
-        unwrap(getattr(scraper_type, method)) is not unwrap(getattr(AbstractScraper, method))
-        and bool(recipe.get(method))
-        for method in ("instructions", "instructions_list")
+def _scrape_recipe(scraper: Any) -> tuple[dict[str, Any], bool]:
+    # The scraper's own methods and its fallback plugins can both use Schema.org.
+    # Track that read on this request's schema instance while the scraper exports.
+    schema = scraper.schema
+    schema_instructions = schema.instructions
+    read_schema_instructions = False
+
+    def read_instructions() -> str:
+        nonlocal read_schema_instructions
+        read_schema_instructions = True
+        return schema_instructions()
+
+    schema.instructions = read_instructions
+    try:
+        recipe = scraper.to_json()
+    finally:
+        del schema.instructions
+
+    has_site_instructions = not read_schema_instructions and bool(
+        _trimmed(recipe.get("instructions"))
+        or any(_trimmed(line) for line in (recipe.get("instructions_list") or []))
     )
+    return recipe, has_site_instructions
 
 
 def _map_failure_code(error: Exception) -> FailureCode:
@@ -458,8 +470,7 @@ def parse_recipe(request: ParseRequest) -> ParseResponse:
     try:
         scraper, mode = _run_scraper(request.html, request_url)
         parser = _build_parser_metadata(scraper, mode)
-        recipe = scraper.to_json()
-        has_site_instructions = mode == "supported" and _has_site_instructions(scraper, recipe)
+        recipe, has_site_instructions = _scrape_recipe(scraper)
         _fill_missing_instructions(scraper, recipe)
         _keep_instruction_sections(scraper, recipe)
         soup = BeautifulSoup(request.html, "html.parser")
