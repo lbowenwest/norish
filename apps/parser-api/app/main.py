@@ -374,6 +374,12 @@ def _is_empty_instruction_section(section: Any) -> bool:
     )
 
 
+def _instruction_lines(recipe: dict[str, Any]) -> set[str]:
+    lines = (_trimmed(recipe.get("instructions")) or "").splitlines()
+    lines.extend(recipe.get("instructions_list") or [])
+    return {line for value in lines if (line := _trimmed(value))}
+
+
 def _fill_missing_tab_instructions(
     recipe: dict[str, Any], soup: BeautifulSoup, *, has_site_instructions: bool
 ) -> bool:
@@ -389,9 +395,7 @@ def _fill_missing_tab_instructions(
         for section in sections
         if (name := _trimmed(section.get("name") or section.get("Name")))
     }
-    instructions = (_trimmed(recipe.get("instructions")) or "").splitlines()
-    instructions.extend(recipe.get("instructions_list") or [])
-    if any((line := _trimmed(value)) and line not in headings for value in instructions):
+    if not _instruction_lines(recipe) <= headings:
         return False
 
     ingredients = recipe.get("ingredients")
@@ -407,12 +411,12 @@ def _scrape_recipe(scraper: Any) -> tuple[dict[str, Any], bool]:
     # Track that read on this request's schema instance while the scraper exports.
     schema = scraper.schema
     schema_instructions = schema.instructions
-    found_schema_instructions = False
+    schema_lines: set[str] = set()
 
     def read_instructions() -> str:
-        nonlocal found_schema_instructions
         instructions = schema_instructions()
-        found_schema_instructions |= bool(_trimmed(instructions))
+        if isinstance(instructions, str):
+            schema_lines.update(line for raw in instructions.splitlines() if (line := raw.strip()))
         return instructions
 
     schema.instructions = read_instructions
@@ -421,10 +425,7 @@ def _scrape_recipe(scraper: Any) -> tuple[dict[str, Any], bool]:
     finally:
         del schema.instructions
 
-    has_site_instructions = not found_schema_instructions and bool(
-        _trimmed(recipe.get("instructions"))
-        or any(_trimmed(line) for line in (recipe.get("instructions_list") or []))
-    )
+    has_site_instructions = bool(_instruction_lines(recipe) - schema_lines)
     return recipe, has_site_instructions
 
 
