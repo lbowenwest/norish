@@ -268,6 +268,20 @@ class ParserInstructionsTests(unittest.TestCase):
         self.assertFalse(response.preserveRepeatedSteps)
         self.assertEqual(response.recipe["instructions_list"], ["Serve warm."])
 
+    def test_preserves_site_instructions_when_the_scraper_found_empty_schema(self) -> None:
+        section = {"@type": ["HowToSection"], "name": "Serve warm.", "itemListElement": []}
+        recipe = {**RECIPE, "recipeInstructions": [section]}
+        response = parse_recipe(
+            ParseRequest(
+                url="https://www.thepioneerwoman.com/food-cooking/recipes/herbed-beans/",
+                html=_page(recipe, '<div class="directions">Serve warm.</div>' + NUMBERED_PANELS),
+            )
+        )
+
+        assert response.ok, response
+        self.assertFalse(response.preserveRepeatedSteps)
+        self.assertEqual(response.recipe["instructions_list"], ["Serve warm."])
+
     def test_recovers_steps_when_a_supported_scraper_reads_schema_instructions(self) -> None:
         section = {"@type": "HowToSection", "name": "For the beans", "itemListElement": []}
         recipe = {**RECIPE, "recipeInstructions": [section]}

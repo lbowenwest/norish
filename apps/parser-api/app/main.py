@@ -407,12 +407,13 @@ def _scrape_recipe(scraper: Any) -> tuple[dict[str, Any], bool]:
     # Track that read on this request's schema instance while the scraper exports.
     schema = scraper.schema
     schema_instructions = schema.instructions
-    read_schema_instructions = False
+    found_schema_instructions = False
 
     def read_instructions() -> str:
-        nonlocal read_schema_instructions
-        read_schema_instructions = True
-        return schema_instructions()
+        nonlocal found_schema_instructions
+        instructions = schema_instructions()
+        found_schema_instructions |= bool(_trimmed(instructions))
+        return instructions
 
     schema.instructions = read_instructions
     try:
@@ -420,7 +421,7 @@ def _scrape_recipe(scraper: Any) -> tuple[dict[str, Any], bool]:
     finally:
         del schema.instructions
 
-    has_site_instructions = not read_schema_instructions and bool(
+    has_site_instructions = not found_schema_instructions and bool(
         _trimmed(recipe.get("instructions"))
         or any(_trimmed(line) for line in (recipe.get("instructions_list") or []))
     )
