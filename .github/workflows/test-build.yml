@@ -58,7 +58,7 @@ jobs:
             # GitHub works out mergeability after a push; wait for it.
             for _ in 1 2 3 4 5 6; do
               pr=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" \
-                --json isCrossRepository,mergeable,potentialMergeCommit)
+                --json isCrossRepository,mergeable,potentialMergeCommit,baseRefName)
               [ "$(jq -r .mergeable <<<"$pr")" != "UNKNOWN" ] && break
               sleep 5
             done
@@ -76,6 +76,16 @@ jobs:
                 exit 1 ;;
             esac
             sha=$(jq -r .potentialMergeCommit.oid <<<"$pr")
+            # GitHub refreshes its merge commit some time after the base moves,
+            # and until then it merges into the old base. Build only a merge
+            # into the base as it is now.
+            base=$(jq -r .baseRefName <<<"$pr")
+            base_sha=$(git ls-remote origin "refs/heads/$base" | awk -v r="refs/heads/$base" '$2 == r { print $1 }')
+            parent=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '.parents[0].sha')
+            if [ "$parent" != "$base_sha" ]; then
+              echo "::error::GitHub's merge of #$number is still on an older $base ($parent, not $base_sha). Run the build again later, or update the pull request's branch."
+              exit 1
+            fi
             label="pr-$number"
           else
             # ls-remote matches patterns by suffix, so keep only the exact ref.
