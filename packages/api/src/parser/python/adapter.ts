@@ -207,7 +207,9 @@ export async function adaptRecipeScrapersResponse(
     { ingredients: ingredientStrings },
     units
   );
-  const steps = parseSteps(collectInstructionSource(recipe), systemUsed);
+  const steps = parseSteps(collectInstructionSource(recipe), systemUsed, {
+    preserveRepeatedSteps: success.preserveRepeatedSteps,
+  });
   const imageSource = recipe.image ?? success.media.images;
   const { images } = await parseImages(imageSource, recipeId);
   const { videos } = await parseVideos(adaptEmbeddedVideos(success.media.videos), recipeId);

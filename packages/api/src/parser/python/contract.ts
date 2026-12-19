@@ -34,6 +34,7 @@ export const RecipeScrapersParserSuccessSchema = z.object({
   canonicalUrl: z.url().nullish(),
   parser: RecipeScrapersParserMetadataSchema,
   recipe: z.record(z.string(), z.unknown()),
+  preserveRepeatedSteps: z.boolean().optional(),
   media: z.object({
     images: z.array(z.url()).default([]),
     videos: z.array(RecipeScrapersParserVideoSchema).default([]),

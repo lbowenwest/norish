@@ -204,12 +204,13 @@ export function deduplicateSteps(rawSteps: string[]): string[] {
  */
 export function parseSteps(
   recipeInstructions: unknown,
-  systemUsed: MeasurementSystem
+  systemUsed: MeasurementSystem,
+  { preserveRepeatedSteps = false }: { preserveRepeatedSteps?: boolean } = {}
 ): ParsedStep[] {
   const rawSteps = collectSteps(recipeInstructions);
-  const deduplicated = deduplicateSteps(rawSteps);
+  const steps = preserveRepeatedSteps ? rawSteps : deduplicateSteps(rawSteps);
 
-  return deduplicated.map((text, i) => ({
+  return steps.map((text, i) => ({
     step: text,
     systemUsed,
     order: i + 1,

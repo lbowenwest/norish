@@ -116,6 +116,7 @@ class ParserInstructionsTests(unittest.TestCase):
         response = parse_recipe(ParseRequest(url=URL, html=_page(RECIPE, NUMBERED_PANELS)))
 
         assert response.ok, response
+        self.assertTrue(response.preserveRepeatedSteps)
         self.assertEqual(str(response.canonicalUrl), URL)
         self.assertEqual(response.recipe["ingredients"], RECIPE["recipeIngredient"])
         self.assertEqual(
@@ -153,6 +154,22 @@ class ParserInstructionsTests(unittest.TestCase):
         assert response.ok, response
         self.assertEqual(
             response.recipe["instructions_list"], ["Drain the beans.", "Stir in the parsley."]
+        )
+
+    def test_linked_steps_keep_block_boundaries_and_allow_tips(self) -> None:
+        body = LINKED_PANELS.replace(
+            "<li>Drain the beans.</li>",
+            "<li><h3>Drain the beans.</h3>Keep a little liquid.</li>",
+        ).replace(
+            "<li>Stir in the parsley.</li></ol>",
+            "<li>Stir in the parsley.</li></ol><p><strong>Tip:</strong> serve warm.</p>",
+        )
+        response = parse_recipe(ParseRequest(url=URL, html=_page(RECIPE, body)))
+
+        assert response.ok, response
+        self.assertEqual(
+            response.recipe["instructions_list"],
+            ["Drain the beans. Keep a little liquid.", "Stir in the parsley."],
         )
 
     def test_keeps_nested_list_content_with_its_parent_step(self) -> None:
@@ -233,7 +250,40 @@ class ParserInstructionsTests(unittest.TestCase):
         response = parse_recipe(ParseRequest(url=URL, html=_page(recipe, NUMBERED_PANELS)))
 
         assert response.ok, response
+        self.assertFalse(response.preserveRepeatedSteps)
         self.assertEqual(response.recipe["instructions_list"], ["Bake the beans."])
+
+    def test_preserves_a_site_scraper_step_that_matches_a_schema_heading(self) -> None:
+        section = {"@type": "HowToSection", "name": "Serve warm.", "itemListElement": []}
+        recipe = {**RECIPE, "recipeInstructions": [section]}
+        site_step = '<div class="bx-instruction-group__instruction-step"></div><div><p>Serve warm.</p></div>'
+        response = parse_recipe(
+            ParseRequest(
+                url="https://www.lecker.de/herbed-beans-12345.html",
+                html=_page(recipe, site_step + NUMBERED_PANELS),
+            )
+        )
+
+        assert response.ok, response
+        self.assertFalse(response.preserveRepeatedSteps)
+        self.assertEqual(response.recipe["instructions_list"], ["Serve warm."])
+
+    def test_recovers_steps_when_a_supported_site_inherits_schema_instructions(self) -> None:
+        section = {"@type": "HowToSection", "name": "For the beans", "itemListElement": []}
+        recipe = {**RECIPE, "recipeInstructions": [section]}
+        response = parse_recipe(
+            ParseRequest(
+                url="https://www.allrecipes.com/recipe/herbed-beans/",
+                html=_page(recipe, NUMBERED_PANELS),
+            )
+        )
+
+        assert response.ok, response
+        self.assertTrue(response.preserveRepeatedSteps)
+        self.assertEqual(
+            response.recipe["instructions_list"],
+            ["Drain the beans. Keep a little liquid.", "Stir in the parsley."],
+        )
 
     def test_recovers_panel_steps_when_schema_has_only_empty_sections(self) -> None:
         for section in (
@@ -241,6 +291,11 @@ class ParserInstructionsTests(unittest.TestCase):
             {"@type": "HowToSection", "name": "For the beans"},
             {"@type": "HowToSection", "name": "For&nbsp; <em>the beans</em>"},
             {"@type": ["HowToSection"], "name": "For the beans"},
+            {
+                "@type": "HowToSection",
+                "name": "For the beans",
+                "itemListElement": {"@type": "HowToStep", "text": " "},
+            },
             {
                 "@type": "HowToSection",
                 "itemListElement": [

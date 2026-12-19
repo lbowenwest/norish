@@ -26,10 +26,19 @@ def _step_text(tag: Tag, marker: str | None = None) -> str:
             return ""
         leading.extract()
 
-    for block in content.find_all(["br", "div", "li", "p"]):
+    for block in content.find_all(["br", "div", "li", "p", "h1", "h2", "h3", "h4", "h5", "h6"]):
         block.insert_before(" ")
         block.insert_after(" ")
     return " ".join(content.get_text().split())
+
+
+def _is_method_note(text: NavigableString, panel: Tag) -> bool:
+    paragraph = text.find_parent("p")
+    return bool(
+        paragraph is not None
+        and any(parent is panel for parent in paragraph.parents)
+        and paragraph.get_text().strip().casefold().startswith(("tip:", "note:"))
+    )
 
 
 def _linked_steps(panels: dict[str, Tag | None], tab: Tag) -> list[str]:
@@ -55,6 +64,7 @@ def _linked_steps(panels: dict[str, Tag | None], tab: Tag) -> list[str]:
         text.strip() and text.strip().casefold() not in METHOD_LABELS
         for text in panel.strings
         if not any(parent is ordered_list for parent in text.parents)
+        if not _is_method_note(text, panel)
     ):
         steps = []
         for number, item in enumerate(ordered_list.find_all("li", recursive=False), start=1):
@@ -159,9 +169,8 @@ def _adjacent_steps(controls: Tag, ingredients: set[str]) -> list[str]:
     return [step for _, step in steps]
 
 
-def extract_tab_steps(html: str, ingredient_lines: list[str]) -> list[str]:
+def extract_tab_steps(soup: BeautifulSoup, ingredient_lines: list[str]) -> list[str]:
     """Return ordered steps when a recipe's Ingredients and Method controls identify them."""
-    soup = BeautifulSoup(html, "html.parser")
     ingredients = {
         " ".join(line.casefold().split())
         for line in ingredient_lines

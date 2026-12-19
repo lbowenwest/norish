@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import unittest
 
-from app.main import _extract_embedded_videos, _extract_image_candidates
+from bs4 import BeautifulSoup
+
+from app.main import _extract_embedded_videos, _extract_image_candidates, _extract_json_ld_roots
 
 
 class ParserMediaUrlTests(unittest.TestCase):
@@ -24,7 +26,8 @@ class ParserMediaUrlTests(unittest.TestCase):
         }
 
         images = _extract_image_candidates(
-            html,
+            BeautifulSoup(html, "html.parser"),
+            [],
             recipe,
             "https://www.joshuaweissman.com/recipes/the-best-short-ribs-ever-recipe",
         )
@@ -58,7 +61,7 @@ class ParserMediaUrlTests(unittest.TestCase):
         """
 
         videos = _extract_embedded_videos(
-            html,
+            _extract_json_ld_roots(BeautifulSoup(html, "html.parser")),
             "https://www.example.com/recipes/demo",
         )
 

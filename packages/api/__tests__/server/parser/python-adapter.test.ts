@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BUILT_IN_CATEGORIES } from "@norish/shared/lib/categories";
 
+import { RecipeScrapersParserSuccessSchema } from "../../../src/parser/python/contract";
+
 const mockGetUnits = vi.fn();
 const mockParseIngredients = vi.fn();
 const mockParseSteps = vi.fn();
@@ -75,6 +77,43 @@ describe("adaptRecipeScrapersResponse", () => {
       ],
     });
   });
+
+  it.each([true, undefined])(
+    "uses the parser's repeat policy (%s)",
+    async (preserveRepeatedSteps) => {
+      const { parseSteps } = await vi.importActual<
+        typeof import("@norish/api/parser/parsers/steps")
+      >("@norish/api/parser/parsers/steps");
+      mockParseSteps.mockImplementationOnce(parseSteps);
+      const { adaptRecipeScrapersResponse } = await import("@norish/api/parser/python/adapter");
+      const reply = RecipeScrapersParserSuccessSchema.parse({
+        ok: true,
+        canonicalUrl: "https://example.com/recipe",
+        parser: { mode: "wild", scraper: "ExampleScraper", version: "15.14.0" },
+        recipe: {
+          title: "Herbed beans",
+          ingredients: ["1 cup beans"],
+          instructions_list: ["Stir for a minute.", "Add parsley.", "Stir for a minute."],
+        },
+        preserveRepeatedSteps,
+        media: { images: [], videos: [] },
+      });
+
+      const result = await adaptRecipeScrapersResponse(
+        reply,
+        "recipe-1",
+        "https://example.com/recipe",
+        BUILT_IN_CATEGORIES
+      );
+
+      const expected = preserveRepeatedSteps
+        ? ["Stir for a minute.", "Add parsley.", "Stir for a minute."]
+        : ["Stir for a minute.", "Add parsley."];
+      expect(result?.steps.map(({ step, order }) => [step, order])).toEqual(
+        expected.map((step, index) => [step, index + 1])
+      );
+    }
+  );
 
   it("maps parser EmbeddedVideo payloads into VideoObject-shaped input for video handling", async () => {
     const { adaptRecipeScrapersResponse } = await import("@norish/api/parser/python/adapter");
@@ -256,7 +295,8 @@ describe("adaptRecipeScrapersResponse", () => {
           text: "Do the first thing",
         },
       ],
-      "metric"
+      "metric",
+      { preserveRepeatedSteps: undefined }
     );
   });
 
