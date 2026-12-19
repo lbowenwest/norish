@@ -1,0 +1,209 @@
+name: Fork release
+
+# This fork's releases. Upstream's release workflows publish to upstream's Docker
+# Hub and are disabled on the fork (FORK.md). A manual run on main gates on the
+# same checks, tags v<version>-<suffix>.N, publishes the image to GHCR, builds the
+# Android APK on EAS, and creates a GitHub Release carrying both. iOS goes to
+# TestFlight once IOS_RELEASES is set.
+on:
+  workflow_dispatch:
+    inputs:
+      mobile:
+        description: Build the mobile apps (needs the EXPO_TOKEN secret).
+        type: boolean
+        default: true
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  # Publishes the image and its layer cache to GHCR under GITHUB_TOKEN.
+  packages: write
+
+env:
+  # eas-cli evaluates app.config.js, so it runs after the mobile workspace install.
+  EAS_CLI: eas-cli@28.2.0
+
+jobs:
+  # A release moves `latest`, so it comes only from main. Checked before the
+  # half-hour quality run rather than after it.
+  main-only:
+    name: Release from main
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases run from main, not $GITHUB_REF."
+            exit 1
+          fi
+
+  quality:
+    name: Quality
+    needs: main-only
+    uses: ./.github/workflows/_node-ci.yml
+    secrets: inherit
+
+  tag:
+    name: Tag release
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      image: ${{ steps.tag.outputs.image }}
+      image-tag: ${{ steps.tag.outputs.image-tag }}
+      cache-image: ${{ steps.tag.outputs.cache-image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The suffix keeps the fork's tags apart from upstream's v<version> and
+      # v<version>-rc.N, which the fork also carries.
+      - name: Compute and push tag
+        id: tag
+        env:
+          SUFFIX: tl
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r .version package.json)
+          git fetch --tags --force
+          # A re-run on the same commit keeps its number.
+          TAG=$(git tag --points-at HEAD --list "v$VERSION-$SUFFIX.*" --sort=-v:refname | head -n1)
+          if [ -z "$TAG" ]; then
+            LAST=$(git tag --list "v$VERSION-$SUFFIX.*" --sort=-v:refname | head -n1)
+            TAG="v$VERSION-$SUFFIX.$(( ${LAST##*.} + 1 ))"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+          # Registry names must be lowercase; owner logins need not be.
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "tag=$TAG"
+            echo "image-tag=${TAG#v}"
+            echo "image=ghcr.io/$OWNER/norish"
+            echo "cache-image=ghcr.io/$OWNER/norish-buildcache"
+          } >> "$GITHUB_OUTPUT"
+
+  docker:
+    name: Docker image
+    needs: tag
+    uses: ./.github/workflows/_docker-build.yml
+    secrets: inherit
+    with:
+      push: true
+      primary-image: ${{ needs.tag.outputs.image }}
+      cache-image: ${{ needs.tag.outputs.cache-image }}
+      tags: |
+        ${{ needs.tag.outputs.image-tag }}
+        latest
+
+  android:
+    name: Android APK
+    needs: tag
+    if: ${{ inputs.mobile }}
+    runs-on: ubuntu-latest
+    # EAS's free tier queues builds; the wait is mostly that queue.
+    timeout-minutes: 120
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      APK: norish-${{ needs.tag.outputs.image-tag }}.apk
+    steps:
+      - name: Require EXPO_TOKEN
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::EXPO_TOKEN is not set. Set it up as FORK.md describes, or run again with mobile off."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install dependencies
+        uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/mobile..."
+
+      - name: Build on EAS
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          npx --yes "$EAS_CLI" build --platform android --profile apk \
+            --non-interactive --wait --json > build.json
+          url=$(jq -r '.[0].artifacts.buildUrl // empty' build.json)
+          test -n "$url" || { echo "::error::The EAS build returned no APK URL."; cat build.json; exit 1; }
+          curl -fsSL "$url" -o "$RUNNER_TEMP/$APK"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/${{ env.APK }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Starts the build and returns; EAS submits to TestFlight when the build
+  # finishes, and that progress shows on expo.dev rather than here.
+  ios:
+    name: iOS to TestFlight
+    needs: tag
+    if: ${{ inputs.mobile && vars.IOS_RELEASES == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install dependencies
+        uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/mobile..."
+
+      - name: Build on EAS and submit
+        working-directory: apps/mobile
+        run: |
+          npx --yes "$EAS_CLI" build --platform ios --profile production \
+            --non-interactive --no-wait --auto-submit
+
+  # Publishes only once everything it carries exists: the image always, the APK
+  # when the mobile builds ran.
+  release:
+    name: GitHub Release
+    needs: [tag, docker, android]
+    if: >-
+      ${{ !cancelled() && needs.docker.result == 'success' &&
+      (needs.android.result == 'success' || needs.android.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download APK
+        if: ${{ needs.android.result == 'success' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: android-apk
+          path: assets
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          IMAGE: ${{ needs.tag.outputs.image }}
+          IMAGE_TAG: ${{ needs.tag.outputs.image-tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          notes=$(cat <<EOF
+          Docker image: \`$IMAGE:$IMAGE_TAG\` (also \`$IMAGE:latest\`).
+
+          Android: install the APK below, or track this repository's releases in Obtainium.
+          EOF
+          )
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Norish $IMAGE_TAG" \
+            --notes "$notes" --generate-notes assets/*.apk

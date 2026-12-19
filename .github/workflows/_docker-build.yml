@@ -89,9 +89,11 @@ jobs:
       # image comes from Docker Hub, and anonymous pulls are rate limited per
       # IP — which GitHub runners share. Guarded on the
       # secret so PRs from forks pull anonymously rather than failing on a login
-      # they can never do.
+      # they can never do, and so a fork can publish to GHCR (logged in below)
+      # without Docker Hub credentials. A Docker Hub push with no credentials
+      # still fails, at the push.
       - name: Login to container registry
-        if: ${{ inputs.push || env.HAS_REGISTRY_CREDS == 'true' }}
+        if: ${{ env.HAS_REGISTRY_CREDS == 'true' }}
         uses: ./tooling/github/registry-login
         with:
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -154,6 +156,9 @@ jobs:
           file: ./docker/Dockerfile
           platforms: linux/${{ matrix.arch }}
           outputs: ${{ steps.mode.outputs.outputs }}
+          # The repository that built it, over the Dockerfile's fixed upstream
+          # label: GHCR links a package to the repository this names.
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=registry,ref=${{ inputs.cache-image }}:${{ matrix.arch }}
           cache-to: ${{ steps.mode.outputs.cache-to }}
 
@@ -189,6 +194,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      HAS_REGISTRY_CREDS: ${{ secrets.DOCKERHUB_USERNAME != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -203,11 +210,21 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      # Both logins, as in the build job: the manifest goes wherever
+      # `primary-image` points, Docker Hub or GHCR.
       - name: Login to container registry
+        if: ${{ env.HAS_REGISTRY_CREDS == 'true' }}
         uses: ./tooling/github/registry-login
         with:
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create manifests
         working-directory: /tmp/digests
@@ -235,8 +252,13 @@ jobs:
             exit 1
           fi
 
+          # GHCR reads a multi-arch image's repository from the index, not the
+          # per-arch configs that carry the label.
+          source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
           for tag in "${tags[@]}"; do
-            docker buildx imagetools create --tag "${PRIMARY}:${tag}" "${refs[@]}"
+            docker buildx imagetools create \
+              --annotation "index:org.opencontainers.image.source=${source}" \
+              --tag "${PRIMARY}:${tag}" "${refs[@]}"
           done
 
       # Fails the release rather than shipping a manifest that is missing an
