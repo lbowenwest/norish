@@ -11,6 +11,8 @@ Releases, and an iOS app on TestFlight under our own bundle ID
 `norishapp/norish` in the Compose file from the upstream docs. Pin a release
 tag such as `0.29.0-tl.1`; `latest` follows the newest fork release. The
 browser images (`norishapp/obscura`, `norishapp/chromium`) stay upstream's.
+`0.29.0-tl.N` is a semver prerelease, so tooling that picks tags by semver must
+allow prereleases (for a Flux `ImagePolicy`, a range such as `>=0.0.0-0`).
 
 **Android.** Download the APK from the
 [latest release](https://github.com/lbowenwest/norish/releases/latest) and allow
@@ -27,27 +29,39 @@ Actions → **Fork release** → Run workflow on `main`. The run:
 
 1. runs the same quality gates as upstream's CI;
 2. tags `v<version>-tl.N`, where `<version>` is the root `package.json` version and
-   `N` counts up per version (a re-run on the same commit keeps its tag);
+   `N` counts up per version;
 3. publishes `ghcr.io/lbowenwest/norish:<version>-tl.N` and `:latest` for amd64
    and arm64;
 4. builds the APK on EAS and, with `IOS_RELEASES` set, sends an iOS build to
    TestFlight;
 5. creates the GitHub Release with the APK attached.
 
-Untick **mobile** to release only the image.
+Untick **mobile** to release only the image. A second run on the same commit
+reuses the tag and release, and adds or replaces the APK.
 
 ## Staying in step with upstream
 
 Upstream publishes releases rarely but works in the open on `rc/<version>`
-branches, so `main` here is upstream's newest `rc/*` branch plus this fork's
-commits:
+branches, so `main` here is upstream's newest `rc/*` branch with this fork's
+commits on top. The branch `upstream-base` records which upstream commit that is.
+
+Upstream squash-merges each rc into its `main` and cuts the next rc from there,
+so a new rc doesn't contain the old one's commits, and merging it would
+conflict on everything the old rc changed. Instead, move the fork's commits
+onto the new base:
 
 ```sh
-git fetch upstream
-git merge upstream/rc/<newest version>   # or upstream/main once it has released
+git fetch upstream origin
+git switch main
+git rebase --onto upstream/rc/<newest version> origin/upstream-base
+git push --force-with-lease origin main
+git push --force origin upstream/rc/<newest version>:refs/heads/upstream-base
 ```
 
-The fork's differences are kept small so these merges stay clean:
+The same steps pick up new commits on the current rc. Rebase any open fork
+branches onto the new `main` afterwards.
+
+The fork's commits keep to a few files so the rebase stays clean:
 
 - `.github/workflows/fork-release.yml` and this file, which upstream doesn't have.
 - `.github/workflows/_docker-build.yml`: the Docker Hub login runs only when its
@@ -55,8 +69,8 @@ The fork's differences are kept small so these merges stay clean:
   label names the repository that built it.
 - `apps/mobile/app.config.js`: the app's identity (bundle ID, app group, EAS
   project). `app.json` is left as upstream has it.
-- `apps/mobile/eas.json`: an `apk` build profile; upstream's App Store Connect
-  app ID is removed.
+- `apps/mobile/eas.json`: an `apk` build profile, and a `fork` submit profile
+  for the fork's App Store Connect app.
 
 Upstream's own release, docs, landing, browser-image and nutrition workflows
 publish to upstream's accounts. They stay in the repository but are disabled
@@ -81,30 +95,34 @@ here in Actions settings, so they don't touch the files.
 ### Expo (Android, and the iOS builds)
 
 1. Create an Expo account, then in `apps/mobile` run `npx eas-cli@28.2.0 init`.
-   It creates the project and prints its ID. Put the ID and your Expo username in
-   `fork.easProjectId` and `fork.owner` in `app.config.js`, then commit.
-2. Create the Android signing key once, interactively:
-   `npx eas-cli@28.2.0 credentials -p android` (profile `apk`, then generate a
-   new keystore). EAS keeps it. Every APK must be signed with this key, or
-   installed copies can't update.
-3. Create an access token (expo.dev → Account settings → Access tokens) and
+   It creates the project and prints its ID, then stops with an error because
+   it can't write to `app.config.js`. Put the ID and your Expo username in
+   `fork.easProjectId` and `fork.owner` in `app.config.js`. Discard the
+   reformatting it leaves in `app.json` (`git checkout apps/mobile/app.json`),
+   then commit.
+2. Create an access token (expo.dev → Account settings → Access tokens) and
    store it as the repository secret `EXPO_TOKEN`.
+
+The first Android build generates the signing key, and EAS keeps it. Every APK
+is signed with it, so installed copies update in place. Don't delete it from
+EAS.
 
 ### Apple (iOS)
 
-Needs a paid Apple Developer account. If it is an organisation account, such
-as an employer's, you need the Admin role, or App Manager with access to
-Certificates, Identifiers & Profiles. TestFlight then shows the organisation as
-the developer.
+Needs a paid Apple Developer account. On an organisation account, such as an
+employer's, the App Store Connect API key the builds submit with can only be
+created by the Account Holder or an Admin. With a lesser role, ask an Admin for
+that step. TestFlight then shows the organisation as the developer.
 
 1. In `apps/mobile`, run `npx eas-cli@28.2.0 build -p ios --profile production`
    interactively once. Sign in to Apple when asked, and let EAS register the
    bundle IDs (`uk.tweakyllama.norish`, `.share`, `.widgets`), the app group and
    the certificates.
-2. Run `npx eas-cli@28.2.0 submit -p ios` interactively. It creates the app in
-   App Store Connect and prints its Apple ID. Set it as
-   `submit.production.ios.ascAppId` in `eas.json`, and let EAS store an App
-   Store Connect API key when it offers, then commit.
+2. Run `npx eas-cli@28.2.0 submit -p ios --profile fork` interactively. It creates
+   the app in App Store Connect and prints its Apple ID, and offers to set up an
+   App Store Connect API key: accept. Set the ID in `eas.json` as
+   `"fork": { "ios": { "ascAppId": "<id>" } }` under `submit`, and commit.
+   (`production` there is upstream's app.)
 3. Set the repository variable `IOS_RELEASES` to `true`.
 4. In App Store Connect → TestFlight, add testers. Internal testers (up to
    100 members of the team) need no review. External testers (by email or
@@ -112,6 +130,13 @@ the developer.
 
 ## Known differences
 
+- iOS builds keep upstream's fixed version number (`0.28.0` in `app.config.js`),
+  so external testers aren't sent back through review with each release. Android
+  takes the `package.json` version, so every `-tl.N` APK of one version shows the
+  same version name, while its build number still counts up.
+- The app keeps upstream's `norish://` link scheme, because the server trusts it
+  for sign-in. With the official app also installed on Android, a sign-in
+  redirect may ask which app to open.
 - The web app's "new version" notice still compares against upstream's tags,
   so it reports upstream releases.
 - The Maestro flows in `apps/mobile/maestro` target upstream's `dev.norish.app`,

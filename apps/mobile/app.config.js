@@ -44,6 +44,12 @@ const withForkIdentity = ({ owner: _upstreamOwner, extra = {}, ...config }) => {
   };
 };
 
-// Upstream holds iOS at the version Apple last reviewed for its App Store record. The
-// fork's app has its own record, so iOS takes the release version like Android.
-module.exports = ({ config }) => ({ ...withForkIdentity(config), version });
+module.exports = ({ config }) => {
+  const forked = withForkIdentity(config);
+  return {
+    ...forked,
+    version,
+    // iOS stays on the version Apple reviewed: a new one sends TestFlight builds back to review.
+    ios: { ...forked.ios, version: "0.28.0" },
+  };
+};

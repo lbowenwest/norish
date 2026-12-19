@@ -131,12 +131,15 @@ jobs:
 
       - name: Build on EAS
         working-directory: apps/mobile
+        # The output goes outside the checkout: eas.json's requireCommit makes
+        # eas-cli abort on any untracked file, the redirect's included.
         run: |
           set -euo pipefail
+          out="$RUNNER_TEMP/eas-build.json"
           npx --yes "$EAS_CLI" build --platform android --profile apk \
-            --non-interactive --wait --json > build.json
-          url=$(jq -r '.[0].artifacts.buildUrl // empty' build.json)
-          test -n "$url" || { echo "::error::The EAS build returned no APK URL."; cat build.json; exit 1; }
+            --non-interactive --wait --json > "$out"
+          url=$(jq -r '.[0].artifacts.buildUrl // empty' "$out")
+          test -n "$url" || { echo "::error::The EAS build returned no APK URL."; cat "$out"; exit 1; }
           curl -fsSL "$url" -o "$RUNNER_TEMP/$APK"
 
       - name: Upload APK
@@ -148,10 +151,13 @@ jobs:
           retention-days: 7
 
   # Starts the build and returns; EAS submits to TestFlight when the build
-  # finishes, and that progress shows on expo.dev rather than here.
+  # finishes, and that progress shows on expo.dev rather than here. Waits for
+  # the image so a failed release sends no build to testers. The `fork` submit
+  # profile holds the fork's App Store Connect app ID (FORK.md); `production`
+  # is upstream's.
   ios:
     name: iOS to TestFlight
-    needs: tag
+    needs: [tag, docker]
     if: ${{ inputs.mobile && vars.IOS_RELEASES == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -170,7 +176,7 @@ jobs:
         working-directory: apps/mobile
         run: |
           npx --yes "$EAS_CLI" build --platform ios --profile production \
-            --non-interactive --no-wait --auto-submit
+            --non-interactive --no-wait --auto-submit-with-profile fork
 
   # Publishes only once everything it carries exists: the image always, the APK
   # when the mobile builds ran.
@@ -205,5 +211,14 @@ jobs:
           Android: install the APK below, or track this repository's releases in Obtainium.
           EOF
           )
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Norish $IMAGE_TAG" \
-            --notes "$notes" --generate-notes assets/*.apk
+          # A second run on the same commit reuses the tag, and so the release:
+          # it adds or replaces the APK, e.g. after an image-only first run.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            apks=(assets/*.apk)
+            if [ ${#apks[@]} -gt 0 ]; then
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${apks[@]}"
+            fi
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Norish $IMAGE_TAG" \
+              --notes "$notes" --generate-notes assets/*.apk
+          fi
