@@ -283,27 +283,31 @@ class ParserInstructionsTests(unittest.TestCase):
         self.assertEqual(response.recipe["instructions_list"], ["Serve warm."])
 
     def test_preserves_site_instructions_when_the_scraper_uses_schema_as_a_lookup(self) -> None:
-        entries = ["Serve warm.", "Cover and chill."]
-        recipe = {
-            **RECIPE,
-            "recipeInstructions": [
-                {"@type": "HowToSection", "name": entries[0], "itemListElement": []},
-                {"@type": ["HowToSection"], "name": entries[1], "itemListElement": []},
-            ],
-        }
-        payload = [{"instructions": {str(i): step for i, step in enumerate(entries)}}]
-        flight = json.dumps([1, "a:" + json.dumps(payload)])
-        script = f"<script>self.__next_f.push({flight})</script>"
-        response = parse_recipe(
-            ParseRequest(
-                url="https://dagelijksekost.vrt.be/gerechten/herbed-beans",
-                html=_page(recipe, script + NUMBERED_PANELS),
-            )
-        )
+        for second_type, entries in (
+            (["HowToSection"], ["Serve warm.", "Cover and chill."]),
+            ("HowToSection", ["Serve warm.", "Cover and chill.", "Serve warm."]),
+        ):
+            with self.subTest(entries=entries):
+                recipe = {
+                    **RECIPE,
+                    "recipeInstructions": [
+                        {"@type": "HowToSection", "name": entries[0], "itemListElement": []},
+                        {"@type": second_type, "name": entries[1], "itemListElement": []},
+                    ],
+                }
+                payload = [{"instructions": {str(i): step for i, step in enumerate(entries)}}]
+                flight = json.dumps([1, "a:" + json.dumps(payload)])
+                script = f"<script>self.__next_f.push({flight})</script>"
+                response = parse_recipe(
+                    ParseRequest(
+                        url="https://dagelijksekost.vrt.be/gerechten/herbed-beans",
+                        html=_page(recipe, script + NUMBERED_PANELS),
+                    )
+                )
 
-        assert response.ok, response
-        self.assertFalse(response.preserveRepeatedSteps)
-        self.assertEqual(response.recipe["instructions_list"], entries)
+                assert response.ok, response
+                self.assertFalse(response.preserveRepeatedSteps)
+                self.assertEqual(response.recipe["instructions_list"], entries)
 
     def test_recovers_steps_when_a_supported_scraper_reads_schema_instructions(self) -> None:
         section = {"@type": "HowToSection", "name": "For the beans", "itemListElement": []}
