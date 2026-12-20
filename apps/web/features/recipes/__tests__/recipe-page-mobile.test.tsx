@@ -24,7 +24,8 @@ type MockRecipe = {
   notes: string | null;
   servings: number | null;
   systemUsed: "metric" | "us";
-  recipeIngredients: { systemUsed: "metric" | "us" }[];
+  recipeIngredients: { ingredientName: string; ingredientId: null; systemUsed: "metric" | "us" }[];
+  steps: { step: string }[];
   calories: number | null;
   fat: string | null;
   carbs: string | null;
@@ -50,7 +51,11 @@ const baseRecipe = (): MockRecipe => ({
   notes: "Serve immediately.",
   servings: 2,
   systemUsed: "metric",
-  recipeIngredients: [{ systemUsed: "metric" }, { systemUsed: "us" }],
+  recipeIngredients: [
+    { ingredientName: "pecorino", ingredientId: null, systemUsed: "metric" },
+    { ingredientName: "pecorino", ingredientId: null, systemUsed: "us" },
+  ],
+  steps: [{ step: "Boil." }],
   calories: 520,
   fat: "18",
   carbs: "60",
@@ -145,9 +150,6 @@ const recipeCookbooks = vi.hoisted(() => ({
   current: [{ id: "cookbook-1", title: "Weeknights" }] as { id: string; title: string }[],
 }));
 
-vi.mock("@/features/recipes/components/read-only/author-chip", () => ({
-  default: () => <div data-testid="author-chip" />,
-}));
 vi.mock("@/features/recipes/components/read-only/nutrition-portion-control", () => ({
   default: () => <div data-testid="nutrition-portion-control" />,
 }));
@@ -175,9 +177,6 @@ vi.mock("@/features/recipes/components/read-only/readonly-recipe-sections", () =
   ),
   ReadonlyRecipeNotes: () => <div data-testid="recipe-notes" />,
 }));
-vi.mock("@/components/shared/double-tap-container", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
 vi.mock("@/components/shared/heart-button", () => ({
   default: () => <div data-testid="heart-button" />,
 }));
@@ -187,9 +186,7 @@ vi.mock("@norish/ui/star-rating", () => ({
 
 vi.mock("@norish/shared-react/reader", async () =>
   (await import("@/__tests__/helpers/reader-mock")).mockDevicePreferences(
-    () => ({
-      hiddenItems: mocks.hidden,
-    }),
+    () => ({ hiddenItems: mocks.hidden }),
     {
       reader: () => ({ user: { id: "owner-1" } }),
     }
@@ -201,8 +198,9 @@ vi.mock("@/hooks/use-back-destination", () => ({
   useBackDestination: () => ({ href: "/", label: "Back to library" }),
 }));
 
-vi.mock("@heroui/react", () => ({
-  Button: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
+vi.mock("@heroui/react", async (importOriginal) => ({
+  // The tabs are real: what they draw, and in which order, is under test.
+  ...(await importOriginal<typeof import("@heroui/react")>()),
   Card: Object.assign(
     ({ children }: { children: React.ReactNode }) => (
       <div data-testid="section-card">{children}</div>
@@ -212,18 +210,13 @@ vi.mock("@heroui/react", () => ({
       Content: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
     }
   ),
-  Chip: Object.assign(({ children }: { children: React.ReactNode }) => <span>{children}</span>, {
-    Label: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  }),
-  Label: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
-  Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
-  Separator: () => <hr />,
   Skeleton: () => <span data-testid="skeleton" />,
   Spinner: () => <span data-testid="spinner" />,
 }));
 
 vi.mock("next-intl", () => ({
   useLocale: () => "en",
+  useFormatter: () => ({ list: (items: string[]) => items.join(", "), number: String }),
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }));
 
@@ -238,28 +231,17 @@ const CARD_TITLES = {
   ingredients: "recipes.detail.ingredients",
   steps: "recipes.detail.steps",
   notes: "recipes.detail.notes",
-  cookingTime: "recipes.cookingTime.title",
   nutrition: "recipes.nutrition.title",
-  source: "recipes.detail.source",
-  cookbooks: "recipes.cookbooks.cardTitle",
-  rating: "recipes.detail.ratingPrompt",
 } as const;
 
-/** Every card that rendered, in the order it appears in the DOM. */
+/** Every card's heading, in the order the page draws it, tabs after one another. */
 function cardTitlesInOrder(): string[] {
-  const found = Object.values(CARD_TITLES)
-    .map((title) => screen.queryByText(title))
-    .filter((element): element is HTMLElement => element !== null);
-  const provenance =
-    screen.queryByRole("heading", { name: /Italia/ }) ??
-    screen.queryByText("recipes.provenance.title");
-
-  const all = provenance ? [...found, provenance] : found;
-
-  return all
-    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+  return screen
+    .queryAllByRole("heading", { level: 2, hidden: true })
     .map((element) => element.textContent ?? "");
 }
+
+const card = (title: string) => screen.queryByRole("heading", { name: title, hidden: true });
 
 function cardCount(): number {
   return screen.queryAllByTestId("section-card").length;
@@ -271,30 +253,34 @@ function cardCount(): number {
  * absence renders as a slimmer page rather than as an empty box.
  */
 describe("RecipePageMobile card body", () => {
-  it("orders the cards ingredients → steps → notes → cooking time → nutrition → provenance → source → cookbooks → rating", () => {
+  it("draws the cards tab by tab, Info's groups in order", () => {
     renderPage();
 
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "recipes.detail.ingredients",
+      "recipes.detail.steps",
+      "recipes.detail.info",
+    ]);
     expect(cardTitlesInOrder()).toEqual([
       CARD_TITLES.ingredients,
       CARD_TITLES.steps,
       CARD_TITLES.notes,
-      CARD_TITLES.cookingTime,
       CARD_TITLES.nutrition,
-      "🇮🇹Italia",
-      CARD_TITLES.source,
-      CARD_TITLES.cookbooks,
-      CARD_TITLES.rating,
     ]);
+    // Notes, nutrition, origin and credits; this recipe has nothing to classify.
+    expect(screen.getByTestId("recipe-rating")).toBeInTheDocument();
+    expect(screen.queryByTestId("classification-card")).not.toBeInTheDocument();
+    expect(cardCount()).toBe(6);
   });
 
   it("says nothing about cookbooks for a recipe that is in none", () => {
-    // The card states a fact. A recipe in no cookbook has no fact to state,
+    // The row states a fact. A recipe in no cookbook has no fact to state,
     // and filing is in the quick actions whether or not it is in one already.
     recipeCookbooks.current = [];
 
     renderPage();
 
-    expect(cardTitlesInOrder()).not.toContain(CARD_TITLES.cookbooks);
+    expect(screen.queryByTestId("cookbooks-row")).not.toBeInTheDocument();
 
     recipeCookbooks.current = [{ id: "cookbook-1", title: "Weeknights" }];
   });
@@ -305,28 +291,26 @@ describe("RecipePageMobile card body", () => {
     expect(screen.queryAllByRole("separator")).toHaveLength(0);
   });
 
-  it("renders the rating outside the steps card", () => {
+  it("draws the rating with the notes, and nothing of it in the header", () => {
     renderPage();
 
-    const stepsCard = screen.getByText(CARD_TITLES.steps).closest("[data-testid='section-card']");
+    const rating = screen.getByTestId("recipe-rating");
 
-    expect(stepsCard).not.toBeNull();
-    expect(stepsCard).not.toContainElement(screen.getByTestId("star-rating"));
+    expect(rating.closest("header")).toBeNull();
+    expect(rating.closest("[data-testid='section-card']")).toContainElement(
+      card(CARD_TITLES.notes)
+    );
   });
 
-  it("keeps ingredients and steps for a recipe that stores nothing else", () => {
+  it("shows only ingredients, steps, cookbooks and rating for a recipe that stores nothing else", () => {
     mocks.recipe = bareRecipe();
 
     renderPage();
 
-    expect(cardTitlesInOrder()).toEqual([
-      CARD_TITLES.ingredients,
-      CARD_TITLES.steps,
-      CARD_TITLES.cookbooks,
-      CARD_TITLES.rating,
-    ]);
-    // Four cards: the three with something in them, plus the cookbooks card,
-    // which is here because this recipe is in a cookbook.
+    expect(cardTitlesInOrder()).toEqual([CARD_TITLES.ingredients, CARD_TITLES.steps]);
+    expect(screen.getByTestId("recipe-rating")).toBeInTheDocument();
+    expect(screen.getByTestId("cookbooks-row")).toBeInTheDocument();
+    // Ingredients, steps, the rating's own card and the credits.
     expect(cardCount()).toBe(4);
   });
 
@@ -338,17 +322,6 @@ describe("RecipePageMobile card body", () => {
 
     expect(screen.getByText("recipes.provenance.title")).toBeInTheDocument();
     expect(screen.getAllByTestId("skeleton").length).toBeGreaterThan(0);
-  });
-
-  it("keeps provenance after the cooking, not before the ingredients", () => {
-    renderPage();
-
-    const ingredients = screen.getByText(CARD_TITLES.ingredients);
-    const provenance = screen.getByRole("heading", { name: /Italia/ });
-
-    expect(
-      ingredients.compareDocumentPosition(provenance) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
   });
 
   it("floats the cook control outside every card", () => {
@@ -363,27 +336,56 @@ describe("RecipePageMobile card body", () => {
   it("gives the ingredients card a servings row", () => {
     renderPage();
 
-    const ingredientsCard = screen
-      .getByText(CARD_TITLES.ingredients)
-      .closest("[data-testid='section-card']");
+    const ingredientsCard = card(CARD_TITLES.ingredients)?.closest("[data-testid='section-card']");
 
     expect(ingredientsCard).toContainElement(screen.getByTestId("servings-control"));
   });
 });
 
-describe("RecipePageMobile hidden items", () => {
-  it("shows the rating card to a reader who has hidden nothing", () => {
+describe("RecipePageMobile sections", () => {
+  it("draws no card for steps a recipe does not have", () => {
+    mocks.recipe = { ...baseRecipe(), steps: [] };
+
     renderPage();
 
-    expect(screen.getByText(CARD_TITLES.rating)).toBeInTheDocument();
+    expect(card(CARD_TITLES.steps)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("steps-list")).not.toBeInTheDocument();
   });
 
-  it("drops the rating card for a reader who has hidden ratings", () => {
+  it("draws no card for ingredients a recipe does not have", () => {
+    mocks.recipe = { ...baseRecipe(), recipeIngredients: [] };
+
+    renderPage();
+
+    expect(card(CARD_TITLES.ingredients)).not.toBeInTheDocument();
+  });
+
+  it("drops what the reader hid, and never ingredients, steps or source", () => {
+    mocks.hidden = ["notes", "ingredients", "steps", "source"];
+
+    renderPage();
+
+    expect(card(CARD_TITLES.notes)).not.toBeInTheDocument();
+    for (const title of [CARD_TITLES.ingredients, CARD_TITLES.steps]) {
+      expect(card(title)).toBeInTheDocument();
+    }
+    expect(screen.getByRole("link", { name: /example\.test/ })).toBeInTheDocument();
+  });
+});
+
+describe("RecipePageMobile hidden items", () => {
+  it("shows the rating to a reader who has hidden nothing", () => {
+    renderPage();
+
+    expect(screen.getByTestId("star-rating")).toBeInTheDocument();
+  });
+
+  it("drops the rating for a reader who has hidden ratings", () => {
     mocks.hidden = ["rating"];
 
     renderPage();
 
-    expect(screen.queryByText(CARD_TITLES.rating)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("recipe-rating")).not.toBeInTheDocument();
   });
 
   it("ignores a stored name it does not recognise", () => {
@@ -391,7 +393,7 @@ describe("RecipePageMobile hidden items", () => {
 
     renderPage();
 
-    expect(cardTitlesInOrder()).toHaveLength(9);
+    expect(cardCount()).toBe(6);
   });
 
   it("drops the provenance card but keeps the origin flag beside the title", () => {
@@ -399,7 +401,7 @@ describe("RecipePageMobile hidden items", () => {
 
     renderPage();
 
-    expect(screen.queryByRole("heading", { name: /Italia/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("origin-card")).not.toBeInTheDocument();
     // The flag beside the recipe title is chrome, not Recipe Provenance.
     expect(screen.getByText("🇮🇹")).toBeInTheDocument();
   });
@@ -420,7 +422,7 @@ describe("RecipePageMobile hidden items", () => {
 
     // The card and its Glance Bar entry leave together — a bar restating a
     // hidden fact is exactly the bug a restating bar invites.
-    expect(screen.queryByText(CARD_TITLES.nutrition)).not.toBeInTheDocument();
+    expect(card(CARD_TITLES.nutrition)).not.toBeInTheDocument();
     expect(screen.queryByText("recipes.nutrition.calories")).not.toBeInTheDocument();
     expect(screen.queryByText("520")).not.toBeInTheDocument();
     // The rest of the bar is untouched.
@@ -445,7 +447,7 @@ describe("RecipePageMobile hidden items", () => {
 
     renderPage();
 
-    expect(screen.queryByText(CARD_TITLES.notes)).not.toBeInTheDocument();
+    expect(card(CARD_TITLES.notes)).not.toBeInTheDocument();
     expect(screen.queryByTestId("recipe-notes")).not.toBeInTheDocument();
   });
 

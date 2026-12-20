@@ -41,6 +41,7 @@ import { RECIPE_DASHBOARD_KEYS } from "@norish/shared/contracts/zod";
 import { addBasePath } from "@norish/shared/lib/base-path";
 import { isAllergenTag } from "@norish/shared/lib/helpers";
 
+import { ExpiringFood } from "./expiring-food";
 import RecipeMetadata from "./recipe-metadata";
 import RecipeTags from "./recipe-tags";
 import SwipeableRow, { SwipeableRowRef, SwipeAction } from "./swipable-row";
@@ -406,6 +407,9 @@ function RecipeCardComponent({
     </div>
   );
 
+  // Why the recipe ranks up takes the description's place.
+  const expiring = recipe.pantryExpiring ? <ExpiringFood entry={recipe.pantryExpiring} /> : null;
+
   const cardContent =
     variant === "list" ? (
       <Link
@@ -438,17 +442,17 @@ function RecipeCardComponent({
                   if (isPlainClick(e)) e.stopPropagation();
                 }}
               >
-                <DoubleTapContainer
-                  className="bg-surface-secondary relative h-full w-[112px] shrink-0 cursor-pointer overflow-hidden"
-                  disabled={open}
-                  doubleTapEnabled={showFavorites}
-                  onDoubleTap={() => {
-                    if (showFavorites) handleToggleFavorite();
-                  }}
-                  onSingleTap={handleNavigate}
-                >
-                  {recipeImage("h-8 w-8")}
-                  {sharedMark}
+                <div className="relative h-full w-[112px]">
+                  <DoubleTapContainer
+                    className="bg-surface-secondary h-full w-full cursor-pointer overflow-hidden"
+                    disabled={open}
+                    doubleTapEnabled={showFavorites}
+                    onDoubleTap={handleToggleFavorite}
+                    onSingleTap={handleNavigate}
+                  >
+                    {recipeImage("h-8 w-8")}
+                    {sharedMark}
+                  </DoubleTapContainer>
                   {showFavorites && (
                     <div className="pointer-events-auto absolute top-2 left-2 z-20">
                       <HeartButton
@@ -460,7 +464,7 @@ function RecipeCardComponent({
                       />
                     </div>
                   )}
-                </DoubleTapContainer>
+                </div>
               </div>
 
               <Card.Content className="relative flex h-full min-w-0 flex-1 flex-col justify-center py-3 pr-4 pl-4 md:pr-12">
@@ -473,11 +477,12 @@ function RecipeCardComponent({
                       <OriginFlag className="mr-1.5" originCountry={recipe.originCountry} />
                       {recipe.name}
                     </h3>
-                    {description && (
-                      <p className="text-muted mt-1 truncate text-sm" title={description}>
-                        <SmartMarkdownRenderer disableLinks text={description} />
-                      </p>
-                    )}
+                    {expiring ??
+                      (description ? (
+                        <p className="text-muted mt-1 truncate text-sm" title={description}>
+                          <SmartMarkdownRenderer disableLinks text={description} />
+                        </p>
+                      ) : null)}
                   </div>
                 </div>
 
@@ -514,18 +519,20 @@ function RecipeCardComponent({
             className="border-border bg-surface shadow-surface relative h-full w-full gap-0 overflow-hidden rounded-3xl border p-0 focus-visible:outline-none"
             variant="default"
           >
-            <DoubleTapContainer
-              className="relative h-40 w-full shrink-0 cursor-pointer overflow-hidden sm:h-[236px]"
-              disabled={open}
-              doubleTapEnabled={showFavorites}
-              onDoubleTap={() => {
-                if (showFavorites) handleToggleFavorite();
-              }}
-              onSingleTap={handleNavigate}
-            >
-              <div className="absolute inset-0 z-0">
-                {recipeImage("h-12 w-12", "group-hover/row:scale-110")}
-              </div>
+            {/* A long reason it ranks up takes its room from the photo. */}
+            <div className="relative min-h-0 w-full flex-1 overflow-hidden">
+              <DoubleTapContainer
+                className="h-full w-full cursor-pointer"
+                disabled={open}
+                doubleTapEnabled={showFavorites}
+                onDoubleTap={handleToggleFavorite}
+                onSingleTap={handleNavigate}
+              >
+                <div className="absolute inset-0 z-0">
+                  {recipeImage("h-12 w-12", "group-hover/row:scale-110")}
+                </div>
+                {sharedMark}
+              </DoubleTapContainer>
 
               <RecipeMetadata
                 isFavorite={recipeIsFavorite}
@@ -540,13 +547,12 @@ function RecipeCardComponent({
                 }
                 onToggleFavorite={showFavorites ? handleToggleFavorite : undefined}
               />
-              {sharedMark}
 
               {allTags.length > 0 && <RecipeTags allergies={allergies} tags={allTags} />}
-            </DoubleTapContainer>
+            </div>
 
             <Card.Content
-              className="flex h-[124px] cursor-pointer flex-col overflow-hidden px-3 pt-2.5 pb-3 sm:h-[140px] sm:px-4 sm:pt-3"
+              className="flex min-h-[124px] flex-none cursor-pointer flex-col overflow-hidden px-3 pt-2.5 pb-3 sm:min-h-[140px] sm:px-4 sm:pt-3"
               onClick={(e) => {
                 if (isPlainClick(e)) handleNavigate();
               }}
@@ -559,14 +565,15 @@ function RecipeCardComponent({
                 {recipe.name}
               </h3>
 
-              {description && (
-                <p
-                  className="text-muted mt-0.5 shrink-0 truncate text-xs sm:mt-1 sm:text-sm"
-                  title={description}
-                >
-                  <SmartMarkdownRenderer disableLinks text={description} />
-                </p>
-              )}
+              {expiring ??
+                (description ? (
+                  <p
+                    className="text-muted mt-0.5 shrink-0 truncate text-xs sm:mt-1 sm:text-sm"
+                    title={description}
+                  >
+                    <SmartMarkdownRenderer disableLinks text={description} />
+                  </p>
+                ) : null)}
 
               {/* The facts sit under one line of description, at the card's foot */}
               <CardFacts>{facts}</CardFacts>

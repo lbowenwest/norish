@@ -1,18 +1,12 @@
-import { index, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, numeric, pgTable, text, uuid } from "drizzle-orm/pg-core";
 
 import { users } from "./auth";
 import { households } from "./households";
 import { ingredientAliases, ingredients } from "./ingredients";
 import { mutableRowColumns } from "./shared";
 
-/**
- * A Pantry Ingredient: one Ingredient the household already has at home, kept
- * so a recipe's staples are recognised and left off the list. It belongs to
- * the household, with the member who typed it kept as who added it. It holds
- * the Ingredient Alias the typed text resolved to and that alias's Ingredient,
- * and nothing else — no amount, no date (ADR-0037). One Ingredient appears at
- * most once per household.
- */
+/** One Pantry entry per food, Expiry Date and unit, or a single run-out entry (ADR-0036);
+ * points at the resolved Ingredient Alias and its Ingredient (ADR-0037). */
 export const pantryIngredients = pgTable(
   "pantry_ingredients",
   {
@@ -28,12 +22,16 @@ export const pantryIngredients = pgTable(
     ingredientAliasId: uuid("ingredient_alias_id").references(() => ingredientAliases.id, {
       onDelete: "cascade",
     }),
+    amount: numeric("amount", { precision: 10, scale: 3 }),
+    unit: text("unit"),
+    expiryDate: date("expiry_date"),
+    runOut: boolean("run_out").notNull().default(false),
     ...mutableRowColumns,
   },
   (t) => [
     index("idx_pantry_ingredients_user_id").on(t.userId),
     index("idx_pantry_ingredients_ingredient_id").on(t.ingredientId),
     index("idx_pantry_ingredients_ingredient_alias_id").on(t.ingredientAliasId),
-    unique("uq_pantry_ingredients_household_ingredient").on(t.householdId, t.ingredientId),
+    index("idx_pantry_ingredients_household_ingredient").on(t.householdId, t.ingredientId),
   ]
 );

@@ -1,3 +1,4 @@
+import type { PantryIngredientDto } from "@norish/shared/contracts";
 import type { EditedIngredient } from "@norish/shared/lib/grocery-lines";
 
 import type { ScaledFood } from "./use-lines-to-buy";
@@ -13,6 +14,8 @@ export type GroceryLineControls<T extends ScaledFood> = {
   /** The line is kept and its food is already on the list. */
   isOnTheList: (item: T) => boolean;
   keep: (item: T) => void;
+  /** The entries at home that cover the line, soonest first. */
+  stockOf: (item: T) => PantryIngredientDto[];
   toggle: (id: string) => void;
   toggleSection: (section: T[], other: T[]) => void;
 };
@@ -25,10 +28,8 @@ export function useGroceryLines<T extends ScaledFood>(
   lines: T[],
   editedIngredients: Record<string, EditedIngredient>
 ) {
-  const { pantry, keptFor, keepLine, toBuy, inPantry, addLines, isAdding } = useLinesToBuy(
-    lines,
-    editedIngredients
-  );
+  const { pantry, keptFor, isOnTheList, keepLine, stockOf, toBuy, inPantry, addLines, isAdding } =
+    useLinesToBuy(lines, editedIngredients);
   const onTheList = useOnTheList(pantry.items);
   const { selectedCount, inPantrySelectedCount, isSelected, toggleSelect, toggleSection } =
     useLineSelection({
@@ -41,12 +42,9 @@ export function useGroceryLines<T extends ScaledFood>(
   const controls: GroceryLineControls<T> = {
     isSelected,
     canKeep: (item) => keptFor(item) === null,
-    isOnTheList: (item) => {
-      const kept = keptFor(item);
-
-      return kept !== null && onTheList.includes(kept.id);
-    },
+    isOnTheList: (item) => isOnTheList(item, onTheList),
     keep: keepLine,
+    stockOf,
     toggle: toggleSelect,
     toggleSection,
   };

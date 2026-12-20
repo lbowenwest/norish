@@ -7,8 +7,11 @@ import { GestureDetector, useTapGesture } from "react-native-gesture-handler";
 import { CardPhoto } from "@/components/card-photo";
 import { HighlightedText } from "@/components/highlighted-text";
 import { SharedFromMark } from "@/components/household-mark";
+import { Ionicons } from "@/components/icon";
 import { Pill } from "@/components/pill";
 import { PressTap } from "@/components/press-tap";
+import { useLargeText } from "@/hooks/use-large-text";
+import { EXPIRY_TONE_CLASS, usePantryStockText } from "@/hooks/use-pantry-stock-text";
 import { lightImpact } from "@/lib/haptics";
 import { plainText } from "@/lib/plain-text";
 import { recipeRoute } from "@/lib/tab-routes";
@@ -17,6 +20,7 @@ import { useIntl } from "react-intl";
 import type { SharingHousehold } from "@norish/shared-react/reader";
 import type { RecipeDashboardDTO } from "@norish/shared/contracts";
 import type { RecipeViewMode } from "@norish/shared/contracts/zod/device-preferences";
+import type { ExpiryText } from "@norish/shared/lib/pantry-stock-text";
 import { usePlatform } from "@norish/shared-react/platform";
 import { recipeCardFacts } from "@norish/shared-react/recipes";
 
@@ -57,6 +61,14 @@ export const RecipeCard = memo(function RecipeCard({
   const intl = useIntl();
   const { navigation } = usePlatform();
   const facts = recipeCardFacts(recipe, allergies);
+  // Why the Ingredients at home filter ranks it up; a search's match says why instead.
+  const { expiring: expiringText, spoken } = usePantryStockText();
+  const expiring =
+    !hit && recipe.pantryExpiring
+      ? expiringText(recipe.pantryExpiring, (parts) =>
+          intl.formatMessage({ id: "recipes.card.expiringFood" }, parts)
+        )
+      : null;
   const Card = variant === "grid" ? GridCard : RowCard;
   const rights = actions.rights(recipe);
   const { canUse, sharedFrom } = rights;
@@ -104,11 +116,11 @@ export const RecipeCard = memo(function RecipeCard({
       <View
         accessible
         {...accessibilityProps}
-        accessibilityLabel={
-          isFavorite
-            ? `${recipe.name}, ${intl.formatMessage({ id: "recipes.dashboard.favourited" })}`
-            : recipe.name
-        }
+        accessibilityLabel={spoken(
+          recipe.name,
+          isFavorite ? intl.formatMessage({ id: "recipes.dashboard.favourited" }) : "",
+          expiring?.text ?? ""
+        )}
         accessibilityRole="button"
         className={variant === "grid" ? "flex-1" : undefined}
         testID={`recipe-card-${recipe.id}`}
@@ -121,6 +133,7 @@ export const RecipeCard = memo(function RecipeCard({
             onPress={open}
           >
             <Card
+              expiring={expiring}
               facts={facts}
               isFavorite={isFavorite}
               sharedFrom={sharedFrom}
@@ -144,7 +157,30 @@ type CardProps = {
   /** The household a shared recipe comes from, marked where the heart would be. */
   sharedFrom: SharingHousehold | null;
   hit?: SearchHit;
+  /** The food that expires soon, in place of the description. */
+  expiring: ExpiryText | null;
 };
+
+/** The clock and the reason, in the colour of its date. */
+function ExpiringFood({
+  expiring,
+  className,
+  lines,
+}: {
+  expiring: NonNullable<CardProps["expiring"]>;
+  className: string;
+  lines: number;
+}) {
+  return (
+    <Text
+      className={`${className} ${EXPIRY_TONE_CLASS[expiring.tone]}`}
+      numberOfLines={lines}
+      testID="expiring-food"
+    >
+      <Ionicons name="time-outline" size={13} /> {expiring.text}
+    </Text>
+  );
+}
 
 /** The recipe's title and the line under it: the match while searching, else the description. */
 function titleAndLine({ recipe, facts, hit }: CardProps) {
@@ -189,14 +225,18 @@ function PhotoMark({
 }
 
 function RowCard(props: CardProps) {
-  const { recipe, facts, isFavorite, photoGesture, sharedFrom } = props;
+  const { recipe, facts, isFavorite, photoGesture, sharedFrom, expiring } = props;
   const { tagNames, allergySet, timeLabel, servings } = facts;
   const { title, line } = titleAndLine(props);
+  // At accessibility text sizes the card grows, or the title alone would fill it.
+  const large = useLargeText();
 
   return (
-    <View className="bg-surface h-[116px] flex-row overflow-hidden rounded-[20px]">
-      <DoubleTapPhoto className="h-[116px] w-[108px]" gesture={photoGesture}>
-        <CardPhoto className="h-[116px] w-[108px]" image={recipe.image} />
+    <View
+      className={`bg-surface flex-row overflow-hidden rounded-[20px] ${large ? "min-h-[116px]" : "h-[116px]"}`}
+    >
+      <DoubleTapPhoto className="w-[108px]" gesture={photoGesture}>
+        <CardPhoto className="absolute inset-0" image={recipe.image} />
         <PhotoMark isFavorite={isFavorite} sharedFrom={sharedFrom} size={28} />
       </DoubleTapPhoto>
       <View className="min-w-0 flex-1 gap-[3px] px-3.5 py-3">
@@ -207,9 +247,13 @@ function RowCard(props: CardProps) {
         >
           {title}
         </Text>
-        <Text className="text-muted text-sm" ellipsizeMode="tail" numberOfLines={1}>
-          {line}
-        </Text>
+        {expiring ? (
+          <ExpiringFood className="text-sm" expiring={expiring} lines={large ? 4 : 2} />
+        ) : (
+          <Text className="text-muted text-sm" ellipsizeMode="tail" numberOfLines={1}>
+            {line}
+          </Text>
+        )}
         <View className="mt-auto flex-row overflow-hidden" style={{ gap: TAG_GAP }}>
           {timeLabel ? (
             <Pill icon="time-outline" size="row">
@@ -234,14 +278,15 @@ function RowCard(props: CardProps) {
 }
 
 function GridCard(props: CardProps) {
-  const { recipe, facts, isFavorite, photoGesture, sharedFrom } = props;
+  const { recipe, facts, isFavorite, photoGesture, sharedFrom, expiring } = props;
   const { tagNames, allergySet, timeLabel, servings } = facts;
   const { title, line } = titleAndLine(props);
 
   return (
     <View className="bg-surface border-border h-[286px] overflow-hidden rounded-3xl border">
-      <DoubleTapPhoto className="h-40" gesture={photoGesture}>
-        <CardPhoto className="h-40 w-full" image={recipe.image} />
+      {/* A long reason it ranks up takes its room from the photo, never from the footer. */}
+      <DoubleTapPhoto className="min-h-0 flex-1" gesture={photoGesture}>
+        <CardPhoto className="absolute inset-0" image={recipe.image} />
         <PhotoMark isFavorite={isFavorite} sharedFrom={sharedFrom} size={32} />
         <TagChips
           allergySet={allergySet}
@@ -250,14 +295,21 @@ function GridCard(props: CardProps) {
           testID={`recipe-card-tags-${recipe.id}`}
         />
       </DoubleTapPhoto>
-      <View className="min-h-0 flex-1 px-3 pt-2.5 pb-3">
-        <Text className="text-foreground text-sm leading-[19px] font-semibold" numberOfLines={2}>
+      <View className="min-h-[124px] shrink px-3 pt-2.5 pb-3">
+        <Text
+          className="text-foreground shrink-0 text-sm leading-[19px] font-semibold"
+          numberOfLines={2}
+        >
           {title}
         </Text>
-        <Text className="text-muted mt-0.5 text-xs" numberOfLines={1}>
-          {line}
-        </Text>
-        <View className="border-border mt-auto flex-row gap-1 overflow-hidden border-t pt-2.5">
+        {expiring ? (
+          <ExpiringFood className="mt-0.5 mb-2 shrink text-xs" expiring={expiring} lines={4} />
+        ) : (
+          <Text className="text-muted mt-0.5 text-xs" numberOfLines={1}>
+            {line}
+          </Text>
+        )}
+        <View className="border-border mt-auto shrink-0 flex-row gap-1 overflow-hidden border-t pt-2.5">
           {timeLabel ? (
             <Pill icon="time-outline" size="footer">
               {timeLabel}

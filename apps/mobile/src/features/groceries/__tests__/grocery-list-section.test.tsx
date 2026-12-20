@@ -9,6 +9,10 @@ const read = vi.hoisted(() => ({
   stores: { isLoading: false, isSuccess: true, isRead: true, stores: [] as unknown[] },
 }));
 
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() => [402, 874, 0])
+);
+
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
 
@@ -56,7 +60,11 @@ vi.mock("../components/groceries-states", () => ({
 }));
 vi.mock("@/components/tab-root-header", () => ({ TabRootHeader: () => null }));
 vi.mock("../components/list-switch", () => ({ ListSwitchSpace: () => null }));
-vi.mock("../utils/list-rows", () => ({ recipeListRows: () => [], storeListRows: () => [] }));
+vi.mock("../utils/list-rows", () => ({
+  DONE_ROW_HEIGHT: 44,
+  recipeListRows: () => [],
+  storeListRows: () => [],
+}));
 vi.mock("../utils/grocery-drop", () => ({ planRecipeRowDrop: vi.fn(), planStoreRowDrop: vi.fn() }));
 
 const { GroceryListSection } = await import("../components/grocery-list-section");
@@ -69,6 +77,8 @@ const state = {
   setCollapsed: vi.fn(),
   openGroups: new Set<string>(),
   setOpenGroups: vi.fn(),
+  placement: new Map(),
+  setPlacement: vi.fn(),
 };
 
 describe("the Groceries list's first frame", () => {

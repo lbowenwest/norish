@@ -14,6 +14,7 @@ import {
 } from "@norish/shared-react/platform/testing";
 import { foodsToBuy } from "@norish/shared/lib/line-foods";
 
+import { useGroceryLines } from "../use-grocery-lines";
 import { useLinesToBuy } from "../use-lines-to-buy";
 import { createMockPantryIngredient } from "./test-utils";
 
@@ -30,6 +31,9 @@ vi.mock("../../config", async () => {
 
   return { useSpellingRules: () => spellingRules(units as UnitsMap) };
 });
+vi.mock("../use-groceries-query", () => ({
+  useOnTheList: () => ["p-olive oil", "p-chicken breast", "p-yellow onion"],
+}));
 vi.mock("../use-groceries-mutations", () => ({
   useGroceriesMutations: () => ({ createGroceriesFromData: state.create }),
 }));
@@ -69,6 +73,40 @@ describe("useLinesToBuy", () => {
     state.keep = vi.fn(async () => "kept");
     state.lines = [line("l-oil", "olive oil", 2), line("l-chicken", "chicken breast", 500)];
     state.pantry = [kept("olive oil")];
+  });
+
+  it("ticks expired and run-out foods to buy and marks those already in groceries", () => {
+    state.pantry = [
+      { ...kept("olive oil"), runOut: true },
+      { ...kept("chicken breast"), expiryDate: "2000-01-01" },
+    ];
+    const lines = foodsToBuy(state.lines).map((food) => ({ ...food, amount: food.amount ?? null }));
+    const { result } = renderHook(() => useGroceryLines(lines, {}), {
+      wrapper: createTestWrapper(createTestQueryClient()),
+    });
+
+    expect(result.current.toBuy).toEqual(lines);
+    for (const food of lines) {
+      expect(result.current.controls.isSelected(food.id)).toBe(true);
+      expect(result.current.controls.isOnTheList(food)).toBe(true);
+      expect(result.current.controls.canKeep(food)).toBe(false);
+    }
+  });
+
+  it("marks onion when only the second matching kind is in groceries", () => {
+    state.pantry = [
+      { ...kept("red onion"), ancestorIds: ["i-onion"], runOut: true },
+      { ...kept("yellow onion"), ancestorIds: ["i-onion"] },
+    ];
+    const lines = foodsToBuy([line("l-onion", "onion", 1)]).map((food) => ({
+      ...food,
+      amount: food.amount ?? null,
+    }));
+    const { result } = renderHook(() => useGroceryLines(lines, {}), {
+      wrapper: createTestWrapper(createTestQueryClient()),
+    });
+
+    expect(result.current.controls.isOnTheList(lines[0]!)).toBe(true);
   });
 
   it("splits the lines by whether the Pantry holds them", () => {
@@ -253,11 +291,12 @@ describe("useLinesToBuy", () => {
     });
 
     it("keeps the food of the name as edited here", () => {
-      const { result } = setup({ "l-chicken": { name: "chicken thighs", amount: 500, unit: "g" } });
+      const { result } = setup({ "l-chicken": { name: "onions, diced", amount: 500, unit: "g" } });
 
       act(() => result.current.keepLine(result.current.toBuy[0]!));
 
-      expect(state.keep).toHaveBeenCalledWith("chicken thighs");
+      // Nothing asks for its comma to separate foods: it starts the preparation.
+      expect(state.keep).toHaveBeenCalledExactlyOnceWith("onions, diced");
     });
   });
 });

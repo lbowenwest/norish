@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import "@testing-library/jest-dom";
 
@@ -28,6 +28,8 @@ vi.mock("@/hooks/use-unit-formatter", () => ({
 }));
 vi.mock("next-intl", () => ({
   useLocale: () => "en",
+  useTranslations: () => (key: string, values?: { count?: number }) =>
+    values?.count === undefined ? key : `${key}: ${values.count}`,
 }));
 
 const LINES = [
@@ -35,6 +37,17 @@ const LINES = [
   { ingredientName: "salt", amount: null, unit: null, systemUsed: "metric", order: 1 },
   { ingredientName: "flour", amount: 300, unit: "g", systemUsed: "metric", order: 2 },
 ];
+
+/** The opened lines' text, after a tap on the step's line. */
+function openedLines(): string[] {
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+
+  return screen
+    .getAllByRole("listitem")
+    .flatMap((item) =>
+      item.closest("[data-slot='step-ingredients']") ? [item.textContent ?? ""] : []
+    );
+}
 
 function renderSteps(
   steps: React.ComponentProps<typeof ReadonlyStepsList>["steps"],
@@ -44,6 +57,8 @@ function renderSteps(
 }
 
 describe("Step Ingredients under steps", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("renders the derived amount beneath the step", () => {
     renderSteps([
       {
@@ -55,7 +70,7 @@ describe("Step Ingredients under steps", () => {
     ]);
 
     // 0.5 × 50 ml, derived at display time — never stored.
-    expect(screen.getByText("25 ml water")).toBeInTheDocument();
+    expect(openedLines()).toEqual(["25 ml water"]);
   });
 
   it("shows the name only for a line with no amount", () => {
@@ -68,7 +83,7 @@ describe("Step Ingredients under steps", () => {
       },
     ]);
 
-    expect(screen.getByText("salt")).toBeInTheDocument();
+    expect(openedLines()).toEqual(["salt"]);
   });
 
   it("lists every line an aggregate step references, in reference order", () => {
@@ -84,12 +99,7 @@ describe("Step Ingredients under steps", () => {
       },
     ]);
 
-    const items = screen.getAllByRole("listitem").filter((item) => item.closest("ul") !== null);
-    const labels = items.map((item) => item.textContent);
-
-    expect(labels).toContain("300 g flour");
-    expect(labels).toContain("25 ml water");
-    expect(labels.indexOf("300 g flour")).toBeLessThan(labels.indexOf("25 ml water"));
+    expect(openedLines()).toEqual(["300 g flour", "25 ml water"]);
   });
 
   it("renders nothing extra for a step without references", () => {
@@ -97,6 +107,22 @@ describe("Step Ingredients under steps", () => {
 
     expect(screen.getByText("Serve.")).toBeInTheDocument();
     expect(screen.queryByText(/water|flour|salt/)).not.toBeInTheDocument();
+  });
+
+  it("leaves no gap under a step whose references match no line", () => {
+    renderSteps([
+      {
+        step: "Stir.",
+        systemUsed: "metric",
+        order: 0,
+        stepIngredients: [{ ingredientOrder: 9, share: 1, order: 0 }],
+      },
+    ]);
+
+    expect(screen.getByText("Stir.").closest("li")?.firstElementChild).toHaveTextContent(
+      /^1\. Stir\.$/
+    );
+    expect(screen.getByText("Stir.").closest("li")?.firstElementChild?.childElementCount).toBe(1);
   });
 
   it("follows an edit to the line's amount without the reference changing", () => {
@@ -110,7 +136,7 @@ describe("Step Ingredients under steps", () => {
     ];
     const { rerender } = renderSteps(steps);
 
-    expect(screen.getByText("25 ml water")).toBeInTheDocument();
+    expect(openedLines()).toEqual(["25 ml water"]);
 
     rerender(
       <ReadonlyStepsList
@@ -120,6 +146,117 @@ describe("Step Ingredients under steps", () => {
       />
     );
 
-    expect(screen.getByText("40 ml water")).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="step-ingredients"]')).toHaveTextContent(
+      "40 ml water"
+    );
+  });
+
+  it("names as many as fit whole, says how many more, and folds open beneath the names", () => {
+    const lines = ["water", "salt", "flour", "yeast", "oil"].map((ingredientName, order) => ({
+      ingredientName,
+      amount: null,
+      unit: null,
+      systemUsed: "metric",
+      order,
+    }));
+
+    // 220px holds three 50px names and the "+N", not a fourth.
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(220);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return { name: 50, separator: 10, more: 20 }[this.dataset.fit ?? ""] ?? 0;
+    });
+
+    renderSteps(
+      [
+        {
+          step: "Mix everything.",
+          systemUsed: "metric",
+          order: 0,
+          stepIngredients: lines.map((line) => ({
+            ingredientOrder: line.order,
+            share: 1,
+            order: line.order,
+          })),
+        },
+      ],
+      lines
+    );
+
+    expect(screen.getByRole("button", { expanded: false })).toHaveAccessibleName(
+      "water,salt,flour+2"
+    );
+    expect(screen.getByText("yeast").parentElement).toHaveClass("invisible");
+    expect(screen.getByText("flour").parentElement).not.toHaveClass("invisible");
+    expect(openedLines()).toEqual(["water", "salt", "flour", "yeast", "oil"]);
+    expect(screen.getByRole("button", { expanded: true })).toHaveAccessibleName(
+      "water,salt,flour+2"
+    );
+  });
+
+  it("leaves blank names out of the line, and counts the lines when every name is blank", () => {
+    const lines = ["", "salt", " "].map((ingredientName, order) => ({
+      ingredientName,
+      amount: null,
+      unit: null,
+      systemUsed: "metric",
+      order,
+    }));
+    const step = (refs: number[]) => ({
+      step: "Mix everything.",
+      systemUsed: "metric",
+      order: 0,
+      stepIngredients: refs.map((order) => ({ ingredientOrder: order, share: 1, order })),
+    });
+
+    const { unmount } = renderSteps([step([0, 1, 2])], lines);
+
+    expect(screen.getByRole("button", { expanded: false })).toHaveAccessibleName("salt+2");
+    unmount();
+
+    renderSteps([step([0, 2])], lines);
+    expect(screen.getByRole("button", { expanded: false })).toHaveAccessibleName(
+      "stepIngredients: 2"
+    );
+  });
+
+  it("opens the line without marking the step done", () => {
+    render(
+      <ReadonlyStepsList
+        interactive
+        ingredients={LINES}
+        steps={[
+          {
+            step: "Add half the water.",
+            systemUsed: "metric",
+            order: 0,
+            stepIngredients: [{ ingredientOrder: 0, share: 0.5, order: 0 }],
+          },
+        ]}
+        systemUsed="metric"
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+
+    expect(screen.getByRole("button", { pressed: false })).toBeInTheDocument();
+  });
+});
+
+describe("Steps", () => {
+  it("starts the line with the names when no food shows an icon", () => {
+    renderSteps([
+      {
+        step: "Add the water.",
+        systemUsed: "metric",
+        order: 0,
+        stepIngredients: [{ ingredientOrder: 0, share: 1, order: 0 }],
+      },
+    ]);
+
+    expect(screen.getByRole("button", { expanded: false }).firstElementChild).toHaveTextContent(
+      "water"
+    );
   });
 });

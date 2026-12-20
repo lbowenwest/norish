@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  collapsedStepIngredients,
+  nutritionBarSegments,
+  nutritionDetails,
+  nutritionShown,
+  nutritionValues,
+  recipeTimes,
+  stepIngredientItems,
+} from "@norish/shared-react/recipes";
+import { namesNoFood } from "@norish/shared/lib/ingredient-text";
+
+describe("nutritionBarSegments", () => {
+  it("sizes protein, carbs and fat by their calories, in that order", () => {
+    // 21 g protein = 84 kcal, 7 g carbs = 28, 14 g fat = 126; 238 in all.
+    expect(nutritionBarSegments({ protein: 21, carbs: 7, fat: 14 })).toEqual([
+      { key: "protein", grams: 21, percent: 35 },
+      { key: "carbs", grams: 7, percent: 12 },
+      { key: "fat", grams: 14, percent: 53 },
+    ]);
+  });
+
+  it("rounds so the percents always sum to 100", () => {
+    const segments = nutritionBarSegments({ protein: 10, carbs: 10, fat: 10 });
+
+    expect(segments.reduce((sum, segment) => sum + segment.percent, 0)).toBe(100);
+  });
+
+  it("draws only the macros the recipe stores, and nothing for none or zeroes", () => {
+    expect(nutritionBarSegments({ protein: "12", carbs: null, fat: 0 })).toEqual([
+      { key: "protein", grams: 12, percent: 100 },
+      { key: "fat", grams: 0, percent: 0 },
+    ]);
+    expect(nutritionBarSegments({ protein: null, carbs: null, fat: null })).toEqual([]);
+    expect(nutritionBarSegments({ protein: 0, carbs: 0, fat: 0 })).toEqual([]);
+  });
+});
+
+const named = (...names: string[]) => names.map((name) => ({ name }));
+
+describe("collapsedStepIngredients", () => {
+  it("names up to the asked count and counts the rest", () => {
+    expect(collapsedStepIngredients(named("a", "b"), 3)).toEqual({
+      shown: named("a", "b"),
+      more: 0,
+    });
+    expect(collapsedStepIngredients(named("a", "b", "c", "d", "e"), 3)).toEqual({
+      shown: named("a", "b", "c"),
+      more: 2,
+    });
+  });
+
+  it("counts every row the expanded list draws beyond those shown", () => {
+    const items = [{ name: "" }, ...named("a", "b", "c", "d")];
+    const { shown, more } = collapsedStepIngredients(items);
+
+    expect(shown.length + more).toBe(items.length);
+    expect(collapsedStepIngredients([{ name: "" }, { name: " " }])).toEqual({ shown: [], more: 0 });
+  });
+
+  it("leaves blank names out", () => {
+    expect(
+      collapsedStepIngredients([{ name: "" }, { name: "salt" }, { name: "  " }, { name: "oil" }])
+    ).toEqual({ shown: [{ name: "salt" }, { name: "oil" }], more: 2 });
+  });
+});
+
+describe("recipeTimes", () => {
+  it("leads with the reconciled total and splits prep, cook and Other Time", () => {
+    const { totalMinutes, parts } = recipeTimes({
+      prepMinutes: 10,
+      cookMinutes: 20,
+      totalMinutes: 45,
+    });
+
+    expect(totalMinutes).toBe(45);
+    expect(parts.map((part) => [part.kind, part.minutes])).toEqual([
+      ["prep", 10],
+      ["cook", 20],
+      ["other", 15],
+    ]);
+  });
+
+  it("keeps a lone prep time as a part, and a lone total as none", () => {
+    expect(recipeTimes({ prepMinutes: 15 }).parts.map((part) => part.kind)).toEqual(["prep"]);
+    expect(recipeTimes({ totalMinutes: 30 })).toEqual({ totalMinutes: 30, parts: [] });
+    expect(recipeTimes({})).toEqual({ totalMinutes: null, parts: [] });
+  });
+});
+
+describe("nutritionValues", () => {
+  it("scales every figure by the portions", () => {
+    const { hasData, values, extras } = nutritionValues(
+      { calories: 200, fat: "5", carbs: 10, protein: null, nutritionExtras: { fiber: 3 } },
+      2
+    );
+
+    expect(hasData).toBe(true);
+    expect(values).toEqual({ calories: 400, fat: 10, carbs: 20, protein: null });
+    expect(extras).toEqual({ fiber: 6 });
+  });
+
+  it("reads an empty stored macro as none, never NaN", () => {
+    expect(
+      nutritionValues({ calories: 200, fat: "", carbs: null, protein: "4" }, 1).values
+    ).toEqual({ calories: 200, fat: null, carbs: null, protein: 4 });
+  });
+
+  it("has nothing to show for zero macros and no calories", () => {
+    expect(nutritionValues({ calories: null, fat: 0, carbs: 0, protein: 0 }, 1).hasData).toBe(
+      false
+    );
+  });
+});
+
+describe("nutritionShown", () => {
+  const workedOut = {
+    perServing: { calories: 300, fat: 10, carbs: 30, protein: 20, extras: { fiber: 4 } },
+    extrasCoverage: { fiber: 0.5 },
+    leftOut: [],
+    counted: [],
+    estimated: false,
+    credits: [],
+    household: false,
+  };
+
+  it("keeps stored figures over a worked-out total", () => {
+    const { stored, shown } = nutritionShown(
+      { calories: 500, fat: null, carbs: null, protein: null },
+      workedOut
+    );
+
+    expect(stored).toBe(true);
+    expect(shown?.calories).toBe(500);
+  });
+
+  it("falls back to the worked-out total with its extras", () => {
+    const { stored, shown } = nutritionShown(
+      { calories: null, fat: 0, carbs: 0, protein: 0 },
+      workedOut
+    );
+
+    expect(stored).toBe(false);
+    expect(shown).toMatchObject({
+      calories: 300,
+      nutritionExtras: { fiber: 4 },
+      extrasCoverage: { fiber: 0.5 },
+    });
+    expect(
+      nutritionShown({ calories: null, fat: null, carbs: null, protein: null }, null).shown
+    ).toBeNull();
+  });
+});
+
+describe("nutritionDetails", () => {
+  it("lists calories, each macro with its part beneath it, then fiber and sodium", () => {
+    const { rows, starNote } = nutritionDetails(
+      {
+        calories: 400,
+        fat: 10,
+        carbs: 20,
+        protein: 30,
+        nutritionExtras: { saturatedFat: 4, sugars: 6, fiber: 2.04, sodium: 500 },
+        extrasCoverage: { fiber: 0.5 },
+      },
+      1,
+      false
+    );
+
+    expect(rows.map((row) => [row.nutrient, row.sub])).toEqual([
+      ["calories", false],
+      ["protein", false],
+      ["carbs", false],
+      ["sugars", true],
+      ["fat", false],
+      ["saturatedFat", true],
+      ["fiber", false],
+      ["sodium", false],
+    ]);
+    expect(rows.find((row) => row.nutrient === "fiber")?.shown).toEqual({
+      value: 2,
+      unit: "g",
+      partial: true,
+    });
+    expect(starNote).toBe(true);
+  });
+
+  it("drops a partial value that rounds to nothing, and leaves the star to a marked section", () => {
+    const { rows, starNote } = nutritionDetails(
+      {
+        calories: 100,
+        fat: null,
+        carbs: null,
+        protein: null,
+        nutritionExtras: { fiber: 0.01, sodium: 20 },
+        extrasCoverage: { fiber: 0.5, sodium: 0.5 },
+      },
+      1,
+      true
+    );
+
+    expect(rows.map((row) => row.nutrient)).toEqual(["calories", "sodium"]);
+    expect(starNote).toBe(false);
+  });
+});
+
+describe("stepIngredientItems", () => {
+  const line = (order: number, amount: number | string | null, ingredientName = "flour") => ({
+    ingredientName,
+    amount,
+    unit: "g",
+    systemUsed: "metric",
+    order,
+  });
+
+  it("reads an empty or missing amount as none, and a stored string as its number", () => {
+    const items = stepIngredientItems(
+      [
+        { ingredientOrder: 0, share: 1 },
+        { ingredientOrder: 1, share: 1 },
+        { ingredientOrder: 2, share: 0.5 },
+      ],
+      [line(0, ""), line(1, null), line(2, "200")],
+      "metric"
+    );
+
+    expect(items.map((item) => item.amount)).toEqual([null, null, 100]);
+  });
+
+  it("keeps each item's line and says whether its name is a food", () => {
+    const lines = [line(0, 1, "salt"), line(1, 1, "to taste")];
+    const items = stepIngredientItems(
+      [
+        { ingredientOrder: 0, share: 1 },
+        { ingredientOrder: 1, share: 1 },
+      ],
+      lines,
+      "metric"
+    );
+
+    expect(items.map((item) => [item.line, item.named])).toEqual([
+      [lines[0], true],
+      [lines[1], !namesNoFood("to taste")],
+    ]);
+  });
+});

@@ -118,6 +118,10 @@ describe("createOfflineEngine", () => {
         "groceries.toggle",
         "stores.update",
         "stores.reorder",
+        "pantry.saveFood",
+        "pantry.remove",
+        "pantry.addFood",
+        "groceries.create",
         "calendar.moveItem",
         "user.setDevicePreferences",
         "user.updatePreferences",
@@ -140,7 +144,6 @@ describe("createOfflineEngine", () => {
     }
 
     expect((await engine.outbox.loadAll()).map((entry) => entry.path)).toEqual([
-      "groceries.toggle",
       "stores.update",
       "stores.reorder",
       "calendar.moveItem",
@@ -149,6 +152,11 @@ describe("createOfflineEngine", () => {
       "user.updateName",
       "user.uploadAvatar",
       "user.deleteAvatar",
+      // Sent, and so timed, once the gate has read what is pending.
+      "pantry.saveFood",
+      "pantry.remove",
+      "pantry.addFood",
+      "groceries.toggle",
     ]);
   });
 

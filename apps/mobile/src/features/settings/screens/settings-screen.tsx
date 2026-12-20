@@ -1,4 +1,4 @@
-import React, { use } from "react";
+import React, { use, useEffect } from "react";
 import { Linking, Text } from "react-native";
 import { changeServerAddress } from "@/hooks/use-change-server-address";
 import { useConfirmedSignOut } from "@/hooks/use-confirmed-sign-out";
@@ -6,18 +6,20 @@ import { useMobileLocaleSettings } from "@/lib/i18n/mobile-i18n-context";
 import { useText } from "@/lib/i18n/use-text";
 import { hostOf } from "@/lib/network/host-of";
 import { ServerAddressContext } from "@/lib/network/server-address";
+import { useWindowLayout } from "@/lib/window-layout";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { useRouter } from "expo-router";
+import { useIsFocused, usePathname, useRouter } from "expo-router";
 
 import { useServerVersionQuery } from "@norish/shared-react/config";
 import { useAllergiesQuery, useHousehold, useReader } from "@norish/shared-react/reader";
 
 import { ProfileCard } from "../components/profile-card";
 import { SettingsGroup } from "../components/settings-group";
-import { SettingsPage } from "../components/settings-page";
+import { SettingsPage, SettingsPane } from "../components/settings-page";
 import { SettingsRow } from "../components/settings-row";
 import { versionLine } from "../utils/version-line";
+import { ProfileScreen } from "./profile-screen";
 
 type SettingsPath =
   | "profile"
@@ -31,9 +33,13 @@ type SettingsPath =
 
 const SUPPORT_URL = "https://github.com/norish-recipes/norish/issues";
 
-/** Settings, pushed from the avatar menu: the account's rows, Connections, the App and Sign out. */
-export function SettingsScreen() {
+/** Settings, pushed from the avatar menu: the account's rows, Connections, the App and Sign out. As the
+ * unfolded list's `pane`, a row swaps the page beside it instead of pushing one. */
+export function SettingsScreen({ pane = false }: { pane?: boolean }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const { unfolded } = useWindowLayout();
+  const focused = useIsFocused();
   const { user } = useReader();
   const { allergies } = useAllergiesQuery();
   const { household } = useHousehold();
@@ -42,7 +48,11 @@ export function SettingsScreen() {
   const { locale, options } = useMobileLocaleSettings();
   const signOut = useConfirmedSignOut();
   const text = useText();
-  const open = (path: SettingsPath) => () => router.push(`/settings/${path}`);
+  const open = (path: SettingsPath) => () => {
+    // `/settings` is the index route, which stays under every page.
+    if (!pane || pathname === "/settings") router.push(`/settings/${path}`);
+    else if (pathname !== `/settings/${path}`) router.replace(`/settings/${path}`);
+  };
   // The release's own label; iOS gets only its numeric part as the bundle version.
   const version = versionLine(
     Constants.expoConfig?.version ?? null,
@@ -50,8 +60,16 @@ export function SettingsScreen() {
     serverVersion ? text("settings.mobile.versionServer", { server: serverVersion }) : null
   );
 
+  // Native holds the push while Settings slides in, so this screen already draws what it pushes.
+  useEffect(() => {
+    if (unfolded && focused && !pane) router.push("/settings/profile");
+  }, [unfolded, focused, pane, router]);
+
+  if (unfolded && !pane) return <ProfileScreen />;
+  const Frame = pane ? SettingsPane : SettingsPage;
+
   return (
-    <SettingsPage testID="settings-root-screen" title={text("navbar.userMenu.settings.title")}>
+    <Frame testID="settings-root-screen" title={text("navbar.userMenu.settings.title")}>
       <SettingsGroup className="pt-1">
         <ProfileCard
           email={user?.email ?? ""}
@@ -148,6 +166,6 @@ export function SettingsScreen() {
       <Text className="text-muted pt-4 text-center text-[13px]" testID="settings-root-version">
         {version}
       </Text>
-    </SettingsPage>
+    </Frame>
   );
 }

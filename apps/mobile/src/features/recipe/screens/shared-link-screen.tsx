@@ -3,16 +3,19 @@ import React from "react";
 import { Text, View } from "react-native";
 import { EmptyCard } from "@/components/empty-card";
 import { Ionicons } from "@/components/icon";
+import { ScreenHeader } from "@/components/screen-header";
 import { useTokenColor } from "@/hooks/use-token-color";
 import { closeSheet } from "@/lib/after-sheet";
 import { useBackHeaderItem } from "@/lib/back-header-item";
 import { useText } from "@/lib/i18n/use-text";
-import { Stack, useRouter } from "expo-router";
+import { useWindowLayout } from "@/lib/window-layout";
+import { useRouter } from "expo-router";
 import { useIntl } from "react-intl";
 
 import type { PublicCookbookViewDTO } from "@norish/shared/contracts";
 import type { PlanPlace } from "@norish/shared/contracts/zod";
 import { useConnectivity } from "@norish/shared-react/offline/react";
+import { DevicePreferencesForVisit } from "@norish/shared-react/reader";
 import { ShownPageRecipe } from "@norish/shared-react/recipes";
 import { isNotFoundError } from "@norish/shared-react/trpc";
 
@@ -22,8 +25,11 @@ import { RecipePage, RecipeSkeleton } from "./recipe-screen";
 
 /** The screen's one outcome line, when it shows nothing of the link. */
 function LinkOutcome(props: Omit<ComponentProps<typeof EmptyCard>, "placement">) {
+  const { barSide, sideBar } = useWindowLayout();
+
   return (
-    <View className="bg-background flex-1 justify-center">
+    <View className="bg-background flex-1 justify-center" style={barSide.padding(sideBar)}>
+      <ScreenHeader right={[]} />
       <EmptyCard placement="screen" {...props} />
     </View>
   );
@@ -72,7 +78,7 @@ function PlannedFor({ place }: { place: PlanPlace }) {
   });
 
   return (
-    <View className="flex-row items-center justify-center gap-2 px-5" testID="shared-planned-for">
+    <View className="flex-row items-center justify-center gap-2" testID="shared-planned-for">
       <Ionicons color={muted} name="calendar-outline" size={18} />
       <Text className="text-foreground text-base font-semibold">
         {day} · {intl.formatMessage({ id: `common.slots.${place.slot.toLowerCase()}` })}
@@ -93,6 +99,7 @@ function SharedLinkView({ Cookbook }: { Cookbook: SharedCookbook }) {
   const text = useText();
   const { place, view, error, link, key } = useSharedLink();
   const { isOffline } = useConnectivity();
+  const { barSide, sideBar } = useWindowLayout();
 
   if (place === "elsewhere") {
     return (
@@ -122,20 +129,35 @@ function SharedLinkView({ Cookbook }: { Cookbook: SharedCookbook }) {
       />
     );
   }
-  if (!view) return <RecipeSkeleton />;
-
-  if (view.kind === "cookbook") {
-    return <Cookbook key={key} cookbook={view.cookbook} id={key} token={link.token} />;
+  if (!view) {
+    return (
+      <>
+        <ScreenHeader right={[]} />
+        <RecipeSkeleton />
+      </>
+    );
   }
 
+  if (view.kind === "cookbook") {
+    return (
+      <View className="flex-1" style={barSide.padding(sideBar)}>
+        <Cookbook key={key} cookbook={view.cookbook} id={key} token={link.token} />
+      </View>
+    );
+  }
+
+  // The reader's own choices apply, as on the web's; a change lasts for this link's visit.
   return (
-    <ShownPageRecipe id={key} link={link} view={view.recipe}>
-      <ScreenKeepAwake />
-      <RecipePage
-        key={key}
-        heading={view.kind === "plannedRecipe" ? <PlannedFor place={view.place} /> : undefined}
-      />
-    </ShownPageRecipe>
+    <DevicePreferencesForVisit key={key}>
+      <ShownPageRecipe id={key} link={link} view={view.recipe}>
+        <ScreenKeepAwake />
+        <RecipePage
+          key={key}
+          shared
+          heading={view.kind === "plannedRecipe" ? <PlannedFor place={view.place} /> : undefined}
+        />
+      </ShownPageRecipe>
+    </DevicePreferencesForVisit>
   );
 }
 
@@ -146,12 +168,8 @@ export function SharedLinkScreen({ Cookbook }: { Cookbook: SharedCookbook }) {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          // Opened as the first screen, it leaves for home.
-          unstable_headerLeftItems: () => [back],
-        }}
-      />
+      {/* Opened as the first screen, it leaves for home; the shown page sets the right side. */}
+      <ScreenHeader left={[back]} />
       <SharedLinkView Cookbook={Cookbook} />
     </>
   );

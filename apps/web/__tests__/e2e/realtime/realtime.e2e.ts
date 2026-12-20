@@ -370,7 +370,7 @@ test("a rename, a repeating grocery and a Pantry add naming two foods are a row 
   await expect
     .poll(async () => names((await list()).recurringGroceries))
     .toEqual(expect.arrayContaining(["realtime-ui", "realtime-knoflook"]));
-  const pantry = () => callQuery<Array<{ name: string }>>(pageA, stack.baseURL, "pantry.list");
+  const pantry = () => callQuery<Array<{ name: string }>>(pageA, stack.baseURL, "pantry.entries");
 
   await expect
     .poll(async () => names(await pantry()))
@@ -464,7 +464,7 @@ test("a housemate filing the open recipe into a cookbook shows on its cookbooks 
 
   try {
     await expect(page.getByRole("heading", { name: "realtime-ingelegd-recept" })).toBeVisible();
-    await expect(page.getByTestId("cookbooks-card")).toHaveCount(0);
+    await expect(page.getByTestId("cookbooks-row")).toHaveCount(0);
 
     const filed = await callMutation(pageB, stack.baseURL, "cookbooks.setMembership", {
       cookbookId: created.data!.id,
@@ -474,7 +474,7 @@ test("a housemate filing the open recipe into a cookbook shows on its cookbooks 
 
     expect(filed.ok).toBe(true);
     await expect(
-      page.locator('[data-cookbook-chip="realtime-kookboek"]').filter({ visible: true })
+      page.locator('[data-cookbook-link="realtime-kookboek"]').filter({ visible: true })
     ).toBeVisible();
   } finally {
     await context.close();
@@ -651,7 +651,7 @@ test("a housemate's Pantry add while the Library's Add to Groceries is away show
     expect(kept.ok).toBe(true);
     await expect
       .poll(async () =>
-        (await callQuery<Array<{ name: string }>>(pageB, stack.baseURL, "pantry.list")).map(
+        (await callQuery<Array<{ name: string }>>(pageB, stack.baseURL, "pantry.entries")).map(
           (food) => food.name
         )
       )

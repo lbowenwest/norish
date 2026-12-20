@@ -4,9 +4,11 @@ import {
   and,
   asc,
   avg,
+  count,
   desc,
   eq,
   exists,
+  gt,
   ilike,
   inArray,
   isNull,
@@ -36,7 +38,7 @@ import type { StepDto, StepInsertDto } from "@norish/shared/contracts/dto/steps"
 import type { FilterMode, SearchField, SortOrder } from "@norish/shared/contracts/store-types";
 import type { LineJoin, LineReadings } from "@norish/shared/lib/line-foods";
 import { policyReach, recipeSharesWiden } from "@norish/config/zod/server-config";
-import { db } from "@norish/db/drizzle";
+import { db, withSnapshot } from "@norish/db/drizzle";
 import { dbLogger } from "@norish/db/logger";
 import { entryFold } from "@norish/shared/lib/fold-name";
 import { stripHtmlTags } from "@norish/shared/lib/helpers";
@@ -103,6 +105,7 @@ import {
 } from "./list-entries";
 import { appliedOutcome, staleOutcome } from "./mutation-outcomes";
 import { pantryCoverageSql } from "./pantry-coverage";
+import { pantryExpiringOf } from "./pantry-expiring";
 import { assertOwnRecipeMedia } from "./recipe-media-references";
 import { PRIMARY_IMAGE_SQL } from "./recipe-primary-image";
 import {
@@ -114,6 +117,7 @@ import {
 } from "./saved-copies";
 import { getRecipePermissionPolicy } from "./server-config";
 import { deletePlannedItemShareLinks } from "./share-link-helpers";
+import { getSiteIconAddress } from "./site-icons";
 import {
   createManyRecipeStepsTx,
   loadIngredientLineIdsByOrderTx,
@@ -687,6 +691,28 @@ export async function usableBy(reader: Pick<RecipeListContext, "householdId">) {
   return (householdId: string) => reach === null || reach.includes(householdId);
 }
 
+/** What a list filtered to the Pantry says of its cards, by recipe id, read in the ranking's `tx`. */
+export async function pantryFactsOf(
+  ranked: readonly { id: string; share: number | null; score: number }[],
+  reader: Parameters<typeof pantryExpiringOf>[1],
+  tx: Db
+) {
+  const expiring = await pantryExpiringOf(
+    // Only food expiring within the week scores. Postgres sends a sum as text.
+    ranked.filter((row) => Number(row.score) > 0).map((row) => row.id),
+    reader,
+    tx
+  );
+
+  return new Map(
+    ranked.map(({ id, share }) => {
+      const pantryExpiring = expiring.get(id);
+
+      return [id, { pantryCoverage: share ?? 0, ...(pantryExpiring && { pantryExpiring }) }];
+    })
+  );
+}
+
 /** One projected row as the cards read it, ratings averaged; none on a row the reader may not use. */
 function toDashboardRecipe(r: DashboardRow, usable: (householdId: string) => boolean) {
   const ratingValues = usable(r.householdId)
@@ -747,8 +773,8 @@ export async function listRecipes(
   options?: {
     cookbookId?: string;
     favoritesOnly?: boolean;
-    pantryOnly?: boolean;
-    /** With `pantryOnly`, the lines read through the reader's catalogue (`lineReadingsOf`). */
+    pantryToday?: string;
+    /** With `pantryToday`, the lines read through the reader's catalogue (`lineReadingsOf`). */
     lineReadings?: LineReadings;
     /** Only what the reader may use, as a picker that plans or files offers: no shared recipe. */
     usable?: boolean;
@@ -787,14 +813,9 @@ export async function listRecipes(
     );
   }
 
-  // Members with something at home, most complete first, as the Library orders them.
-  const pantryCoverage = options?.pantryOnly
-    ? pantryCoverageSql(ctx.householdId, options.lineReadings)
+  const pantryCoverage = options?.pantryToday
+    ? pantryCoverageSql(ctx.householdId, options.pantryToday, options.lineReadings)
     : undefined;
-
-  if (pantryCoverage) {
-    whereConditions.push(sql`${pantryCoverage} > 0`);
-  }
 
   if (options?.cookbookId) {
     whereConditions.push(
@@ -857,10 +878,53 @@ export async function listRecipes(
 
   // When searching, order by relevance rank first (descending), then by the selected sort
   const orderBy = [
-    ...(pantryCoverage ? [desc(pantryCoverage)] : []),
     ...(searchRank ? [desc(searchRank)] : []),
     ...(baseOrderBy ? [baseOrderBy] : []),
   ];
+
+  if (pantryCoverage) {
+    const { scores, coverage } = pantryCoverage;
+    const where = and(whereClause, gt(coverage.share, 0));
+    const [{ page, facts }, [total]] = await Promise.all([
+      withSnapshot(async (tx) => {
+        const page = await tx
+          .with(scores)
+          .select({
+            id: recipes.id,
+            share: coverage.share,
+            score: coverage.score,
+          })
+          .from(recipes)
+          .crossJoinLateral(coverage)
+          .where(where)
+          .orderBy(desc(coverage.score), desc(coverage.share), ...orderBy, asc(recipes.id))
+          .limit(limit)
+          .offset(offset);
+        const reader = {
+          householdId: ctx.householdId,
+          today: pantryCoverage.today,
+          readings: options?.lineReadings,
+        };
+
+        return { page, facts: await pantryFactsOf(page, reader, tx) };
+      }),
+      db
+        .with(scores)
+        .select({ count: count() })
+        .from(recipes)
+        .crossJoinLateral(coverage)
+        .where(where),
+    ]);
+    const cards = await listDashboardRecipesByIds(
+      page.map((row) => row.id),
+      ctx
+    );
+
+    return {
+      recipes: cards.map((card) => ({ ...card, ...facts.get(card.id) })),
+      total: total?.count ?? 0,
+    };
+  }
 
   const [rows, totalCount] = await Promise.all([
     db.query.recipes.findMany({
@@ -869,7 +933,6 @@ export async function listRecipes(
         // The resolved primary: the first gallery image.
         image: PRIMARY_IMAGE_SQL.as("image"),
         categories: RECIPE_CATEGORY_NAMES_SQL.as("categories"),
-        pantryCoverage: (pantryCoverage ?? sql<null>`NULL::real`).as("pantry_coverage"),
       },
       with: DASHBOARD_WITH,
       where: whereClause,
@@ -1461,10 +1524,13 @@ export async function getRecipeFull(id: string): Promise<FullRecipeDTO | null> {
   if (!full) return null;
 
   // The language model's share of the lines a worked-out total leaves out (ADR-0039).
-  const [nutritionEstimate] = await db
-    .select({ lines: recipeNutritionEstimates.lines })
-    .from(recipeNutritionEstimates)
-    .where(eq(recipeNutritionEstimates.recipeId, id));
+  const [[nutritionEstimate], siteIcon] = await Promise.all([
+    db
+      .select({ lines: recipeNutritionEstimates.lines })
+      .from(recipeNutritionEstimates)
+      .where(eq(recipeNutritionEstimates.recipeId, id)),
+    getSiteIconAddress(full.url),
+  ]);
 
   // fetch author if exists
   let author:
@@ -1487,6 +1553,7 @@ export async function getRecipeFull(id: string): Promise<FullRecipeDTO | null> {
     description: full.description ?? null,
     notes: full.notes ?? null,
     url: full.url ?? null,
+    siteIcon,
     dishColor: full.dishColor ?? null,
     servings: full.servings ?? 1,
     prepMinutes: full.prepMinutes ?? null,

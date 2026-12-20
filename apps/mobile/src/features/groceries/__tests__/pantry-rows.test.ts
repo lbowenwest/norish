@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PantryIngredientDto, PantrySuggestionDto } from "@norish/shared/contracts";
-import { SUGGESTIONS_SHOWN } from "@norish/shared/lib/pantry";
+import { pantryFoods, SUGGESTIONS_SHOWN } from "@norish/shared/lib/pantry";
 
 import { pantryRows as rowsOf } from "../utils/pantry-rows";
 
@@ -10,6 +10,10 @@ const kept = (name: string): PantryIngredientDto => ({
   userId: "u",
   ingredientId: `i-${name}`,
   name,
+  amount: null,
+  unit: null,
+  expiryDate: null,
+  runOut: false,
   version: 1,
   ancestorIds: [],
   localeNames: {},
@@ -30,10 +34,36 @@ const base = {
   suggestionsOpen: true,
   showAll: false,
 };
-/** The rows of a state given as one flat object. */
-const pantryRows = ({ typed, suggestionsOpen, showAll, ...foods }: typeof base) =>
-  rowsOf(foods, { typed, suggestionsOpen, showAll });
+/** The rows of a state given as one flat object, two cards a row unless said otherwise. */
+const pantryRows = ({
+  items,
+  kept,
+  typed,
+  suggestionsOpen,
+  showAll,
+  columns = 2,
+  unfolded = false,
+  onTheList,
+  offered,
+}: typeof base & { columns?: number; unfolded?: boolean }) =>
+  rowsOf(
+    {
+      foods: pantryFoods(items, "en"),
+      found: pantryFoods(kept, "en"),
+      isOnTheList: (food) => food.entries.some((entry) => onTheList.includes(entry.id)),
+      offered,
+    },
+    { typed, suggestionsOpen, showAll, columns, unfolded }
+  );
+/** The names on each row of cards. */
+const cardRows = (rows: ReturnType<typeof pantryRows>) =>
+  rows.flatMap((row) =>
+    row.type === "foods" ? [row.foods.map(({ food }) => food.entries[0]!.name)] : []
+  );
 const types = (rows: ReturnType<typeof pantryRows>) => rows.map((row) => row.type);
+
+const tiles = (rows: ReturnType<typeof pantryRows>) =>
+  rows.flatMap((row) => (row.type === "tiles" ? row.foods : []));
 
 describe("pantryRows", () => {
   it("says an empty Pantry is empty, and a search with no hit has no results", () => {
@@ -43,23 +73,26 @@ describe("pantryRows", () => {
     ]);
   });
 
-  it("rounds the first and last kept food and marks the ones on the list", () => {
-    const [a, b, c] = [kept("a"), kept("b"), kept("c")] as [
-      PantryIngredientDto,
-      PantryIngredientDto,
-      PantryIngredientDto,
-    ];
-    const rows = pantryRows({ ...base, items: [a, b, c], kept: [a, b, c], onTheList: [b.id] });
+  it("holds one card a food, in the Pantry's order, and marks the ones on the list", () => {
+    const out = { ...kept("salt"), runOut: true };
+    const late = { ...kept("eggs"), expiryDate: "2030-01-09" };
+    const soon = { ...kept("eggs"), id: "p-eggs-2", expiryDate: "2030-01-02" };
+    const items = [kept("apple"), late, out, soon];
+    const rows = pantryRows({ ...base, items, kept: items, onTheList: [late.id] });
 
-    expect(rows.map((row) => (row.type === "kept" ? row.edge : null))).toEqual([
-      { top: true, bottom: false },
-      { top: false, bottom: false },
-      { top: false, bottom: true },
-    ]);
-    expect(rows.map((row) => (row.type === "kept" ? row.onList : null))).toEqual([
-      false,
-      true,
-      false,
+    expect(cardRows(rows)).toEqual([["salt", "eggs"], ["apple"]]);
+    expect(
+      rows.flatMap((row) => (row.type === "foods" ? row.foods.map((card) => card.onList) : []))
+    ).toEqual([false, true, false]);
+  });
+
+  it("puts one card a row at large text, and two on each half of an unfolded Duo", () => {
+    const items = ["a", "b", "c", "d", "e"].map(kept);
+
+    expect(cardRows(pantryRows({ ...base, items, kept: items, columns: 1 }))).toHaveLength(5);
+    expect(cardRows(pantryRows({ ...base, items, kept: items, unfolded: true }))).toEqual([
+      ["a", "b", "c", "d"],
+      ["e"],
     ]);
   });
 
@@ -73,10 +106,10 @@ describe("pantryRows", () => {
       typed: "sa",
     });
 
-    expect(types(searching)).toEqual(["kept"]);
+    expect(types(searching)).toEqual(["foods"]);
     expect(
       types(pantryRows({ ...base, items: [kept("salt")], kept: [kept("salt")], offered }))
-    ).toEqual(["kept", "suggestions", "suggestion"]);
+    ).toEqual(["foods", "suggestions", "tiles"]);
   });
 
   it("folds the suggestions, and shows a handful before Show more", () => {
@@ -88,11 +121,22 @@ describe("pantryRows", () => {
     ]);
     const rows = pantryRows({ ...base, offered });
 
-    expect(types(rows).filter((type) => type === "suggestion")).toHaveLength(SUGGESTIONS_SHOWN);
+    expect(tiles(rows)).toHaveLength(SUGGESTIONS_SHOWN);
     expect(types(rows).at(-1)).toBe("more");
-    expect(
-      types(pantryRows({ ...base, offered, showAll: true })).filter((t) => t === "suggestion")
-    ).toHaveLength(SUGGESTIONS_SHOWN + 2);
+    expect(tiles(pantryRows({ ...base, offered, showAll: true }))).toHaveLength(
+      SUGGESTIONS_SHOWN + 2
+    );
+  });
+
+  it.each([
+    [2, false, [3, 3]],
+    [1, false, [1, 1, 1, 1, 1, 1]],
+    [2, true, [6]],
+  ])("lays the tiles out for %i cards a row, unfolded: %s", (columns, unfolded, perRow) => {
+    const offered = Array.from({ length: SUGGESTIONS_SHOWN }, (_, i) => suggestion(`f${i}`));
+    const rows = pantryRows({ ...base, offered, columns, unfolded });
+
+    expect(rows.flatMap((row) => (row.type === "tiles" ? [row.foods.length] : []))).toEqual(perRow);
   });
 });
 
@@ -106,9 +150,9 @@ describe("a row's foodId", () => {
     });
 
     expect(rows.map((row) => [row.type, row.foodId])).toEqual([
-      ["kept", "i-salt"],
+      ["foods", "i-salt"],
       ["suggestions", null],
-      ["suggestion", "s-kale"],
+      ["tiles", "s-kale"],
     ]);
   });
 
@@ -116,7 +160,7 @@ describe("a row's foodId", () => {
     const offered = Array.from({ length: SUGGESTIONS_SHOWN + 1 }, (_, i) => suggestion(`f${i}`));
     const rows = pantryRows({ ...base, items: [kept("a")], kept: [kept("a")], offered });
 
-    expect(rows.find((row) => row.type === "suggestion")?.foodId).toBe("s-f0");
+    expect(rows.find((row) => row.type === "tiles")?.foodId).toBe("s-f0");
     expect(rows.at(-1)).toMatchObject({ type: "more", foodId: null });
   });
 });

@@ -1,3 +1,4 @@
+import { RecipeTabs } from "@/features/recipes/components/read-only/recipe-tabs";
 import {
   MOBILE_RECIPE_MEDIA_HEIGHT_STYLE,
   RECIPE_HERO_CHROME_BUTTON_CLASS,
@@ -5,10 +6,9 @@ import {
 } from "@/features/recipes/lib/recipe-layout-constants";
 import { useFloatingDock } from "@/hooks/use-floating-dock";
 import { ArrowLeftIcon, HeartIcon } from "@heroicons/react/16/solid";
-import { AdjustmentsHorizontalIcon, EllipsisHorizontalIcon } from "@heroicons/react/24/outline";
-import { Card, Skeleton } from "@heroui/react";
+import { EllipsisHorizontalIcon } from "@heroicons/react/24/outline";
+import { Skeleton } from "@heroui/react";
 import { motion } from "motion/react";
-import { useTranslations } from "next-intl";
 
 import {
   cssFloatingDockContentClearance,
@@ -16,13 +16,7 @@ import {
 } from "@norish/web/config/css-tokens";
 
 import type { RecipeSkeletonParts } from "./recipe-skeleton-parts";
-import {
-  AddToGroceriesPlaceholder,
-  CookButtonPlaceholder,
-  IngredientRowsSkeleton,
-  NutritionCardSkeleton,
-  RatingPlaceholder,
-} from "./recipe-skeleton-parts";
+import { CookButtonPlaceholder, SkeletonSection } from "./recipe-skeleton-parts";
 
 /** The page's floating cook pill, where the page keeps it. */
 function CookPillPlaceholder() {
@@ -40,18 +34,9 @@ function CookPillPlaceholder() {
   );
 }
 
-/**
- * The phone page while it loads, without its optional cards and header lines;
- * {@link RecipeSkeleton} decides the parts.
- */
-export default function RecipeSkeletonMobile({
-  showRatings,
-  showNutrition,
-  showFavorites,
-  inApp,
-}: RecipeSkeletonParts) {
-  const t = useTranslations("recipes.detail");
-
+/** The phone page while it loads, without its header lines;
+ * {@link RecipeSkeleton} decides the parts. */
+export default function RecipeSkeletonMobile({ tabs, showFavorites, inApp }: RecipeSkeletonParts) {
   return (
     <div
       className="flex w-full flex-col"
@@ -62,14 +47,17 @@ export default function RecipeSkeletonMobile({
         <Skeleton className="h-full w-full rounded-none" />
         {inApp && (
           <>
-            <div className={`absolute top-4 left-4 ${RECIPE_HERO_CHROME_OFFSET_CLASS}`}>
+            <div className={`absolute start-4 top-4 ${RECIPE_HERO_CHROME_OFFSET_CLASS}`}>
               <span className={RECIPE_HERO_CHROME_BUTTON_CLASS}>
                 <ArrowLeftIcon />
               </span>
             </div>
-            <div className={`absolute top-4 right-4 flex gap-2 ${RECIPE_HERO_CHROME_OFFSET_CLASS}`}>
+            <div className={`absolute end-4 top-4 flex gap-2 ${RECIPE_HERO_CHROME_OFFSET_CLASS}`}>
               {showFavorites && (
-                <span className={`${RECIPE_HERO_CHROME_BUTTON_CLASS} text-muted`}>
+                <span
+                  className={`${RECIPE_HERO_CHROME_BUTTON_CLASS} text-muted`}
+                  data-skeleton-part="favorite"
+                >
                   <HeartIcon />
                 </span>
               )}
@@ -93,44 +81,10 @@ export default function RecipeSkeletonMobile({
           <Skeleton className="h-8 w-3/4 rounded-lg" />
         </div>
 
-        <Card className="rounded-2xl">
-          <Card.Content className="space-y-4 p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold">{t("ingredients")}</h2>
-              <div className="flex shrink-0 items-center gap-1">
-                <Skeleton className="h-8 w-28 rounded-full" />
-                <span className="bg-surface-secondary text-muted flex size-8 items-center justify-center rounded-xl">
-                  <AdjustmentsHorizontalIcon className="size-4" />
-                </span>
-              </div>
-            </div>
-            <IngredientRowsSkeleton />
-            {inApp && <AddToGroceriesPlaceholder />}
-          </Card.Content>
-        </Card>
-
-        <Card className="rounded-2xl">
-          <Card.Content className="space-y-4 p-5">
-            <h2 className="text-lg font-semibold">{t("steps")}</h2>
-            {Array.from({ length: 4 }, (_, i) => (
-              <div key={i} className="flex gap-3">
-                <Skeleton className="size-6 shrink-0 rounded-full" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-4 w-full rounded-md" />
-                  <Skeleton className="h-4 w-3/4 rounded-md" />
-                </div>
-              </div>
-            ))}
-          </Card.Content>
-        </Card>
-
-        {showNutrition && <NutritionCardSkeleton />}
-
-        {showRatings && (
-          <Card className="rounded-2xl">
-            <RatingPlaceholder className="flex flex-col items-center gap-4 p-5" />
-          </Card>
-        )}
+        <RecipeTabs
+          renderSection={({ name }) => <SkeletonSection inApp={inApp} kind="phone" name={name} />}
+          tabs={tabs}
+        />
       </div>
 
       {inApp && <CookPillPlaceholder />}

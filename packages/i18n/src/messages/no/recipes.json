@@ -51,7 +51,8 @@
     "addToCalendar": "Legg til i kalender",
     "deleteRecipe": "Slett oppskrift",
     "recipeOptions": "Oppskriftsvalg",
-    "pantryCoverage": "{percent} av ingrediensene hjemme"
+    "pantryCoverage": "{percent} av ingrediensene hjemme",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Se original oppskrift",
@@ -60,9 +61,10 @@
     "showMore": "Vis mer",
     "showLess": "Vis mindre",
     "steps": "Fremgangsmåte",
+    "stepIngredients": "{count, plural, one {# ingrediens} other {# ingredienser}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# vurdering} other {# vurderinger}}",
     "notes": "Notater",
     "addToGroceries": "Legg til i handleliste",
-    "ratingPrompt": "Hva synes du om denne oppskriften?",
     "notFound": "Oppskrift ikke funnet",
     "offline": "Denne oppskriften krever en tilkobling",
     "notFoundMessage": "Denne oppskriften eksisterer ikke, eller du har ikke tilgang til å se den.",
@@ -80,7 +82,10 @@
     "increaseServings": "Flere porsjoner",
     "multiplier": "Faktor",
     "rateStars": "Gi {count} av 5",
-    "stepPhoto": "Trinnbilde"
+    "stepPhoto": "Trinnbilde",
+    "rating": "Vurdering",
+    "info": "Info",
+    "sections": "Oppskriftens deler"
   },
   "actions": {
     "plan": "Planlegg",
@@ -284,14 +289,13 @@
     "saturatedFat": "hvorav mettede fettsyrer",
     "sugars": "hvorav sukkerarter",
     "sodium": "Natrium",
-    "moreNutrients": "Flere næringsstoffer",
-    "fewerNutrients": "Færre næringsstoffer",
+    "details": "Detaljer",
+    "barLabel": "Kalorier per næringsstoff: {shares}",
     "starredMayBeHigher": "Ikke alle ingredienser har denne verdien, så verdier med * kan være høyere",
     "referenceIntake": "% av daglig referanseinntak for en voksen ({calories} kcal)",
     "showingPortions": "Viser verdier for {count} {count, plural, one {porsjon} other {porsjoner}}",
     "estimated": "Anslått",
     "leftOut": "{count, plural, one {# linje ikke regnet med} other {# linjer ikke regnet med}}",
-    "leftOutStarred": "{count, plural, one {# linje ikke regnet med} other {# linjer ikke regnet med}}, så verdier med * kan være høyere",
     "estimatedByAI": "anslått av AI",
     "reasons": {
       "seasoning": "krydder",
@@ -306,8 +310,7 @@
     "decreasePortions": "Færre porsjoner",
     "increasePortions": "Flere porsjoner",
     "portions": "{count, plural, one {# porsjon} other {# porsjoner}}",
-    "percentOfReference": "{percent} % av {amount}",
-    "percentOfDailyReference": "{percent} % av daglig referanse på {amount}"
+    "percentOfReference": "{percent} % av {amount}"
   },
   "measurementSystem": {
     "label": "Målesystem",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {porsjon} other {porsjoner}}"
   },
   "cookingTime": {
-    "title": "Tilberedningstid",
     "prep": "Forberedelse",
     "cook": "Koking",
-    "other": "Annen tid",
-    "total": "Totalt"
+    "other": "Annen tid"
   },
   "cookbooks": {
     "addCookbook": "Legg til kokebok",
@@ -452,13 +453,13 @@
     "panelTitle": "Legg til i kokebok",
     "newWithRecipe": "Ny kokebok med denne oppskriften",
     "noneEditable": "Det finnes ingen kokebøker du kan redigere ennå.",
-    "cardTitle": "I kokebøker",
     "removeFromCookbook": "Fjern fra kokeboken",
     "noMatchingMembers": "Ingen oppskrifter i denne kokeboken passer filtrene dine.",
     "membersLabel": "Oppskrifter i denne kokeboken",
     "showMore": "Vis flere",
     "willBeCreated": "Opprettes når du lagrer",
     "manage": "Administrer",
+    "more": "+{count} til",
     "addRecipes": "Legg til oppskrifter",
     "addRecipesTitle": "Legg oppskrifter til {title}",
     "searchRecipes": "Søk oppskrifter",

@@ -6,15 +6,25 @@ import type { GroceryListState } from "../hooks/use-grocery-list-state";
 
 // The page's one scroll, which the switch rides.
 const scroll = vi.hoisted(() => {
-  let offset = 0;
+  let scrolled: number | null = null;
 
   return {
-    offset: { get: () => offset, set: (to: number) => (offset = to) },
+    scrolled: { get: () => scrolled, set: (to: number | null) => (scrolled = to) },
     onScroll: undefined,
     barBottom: 100,
   };
 });
 
+const windowed = vi.hoisted(() => ({ unfolded: false }));
+
+vi.mock("react-native-safe-area-context", () => ({}));
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() =>
+    windowed.unfolded ? [951, 669, 84] : [402, 874, 0]
+  )
+);
+
+vi.mock("@/components/side-bar-items", () => ({ PageActionBarItem: () => null }));
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
 
@@ -58,8 +68,15 @@ vi.mock("../hooks/use-pantry-screen", async () => {
 });
 // A tap folds the Markt Store.
 vi.mock("../components/grocery-list-section", () => ({
-  GroceryListSection: ({ state }: { state: GroceryListState }) => (
+  GroceryListSection: ({
+    state,
+    headerItems,
+  }: {
+    state: GroceryListState;
+    headerItems?: unknown[];
+  }) => (
     <p
+      data-header-items={headerItems?.length ?? 0}
       data-collapsed={[...state.collapsed].join()}
       data-testid="list-section"
       onClick={() => state.setCollapsed(new Set(["markt"]))}
@@ -81,6 +98,7 @@ vi.mock("../components/pantry-section", () => ({
   ),
 }));
 vi.mock("../components/list-switch", () => ({
+  listSwitchItem: () => ({ type: "custom" }),
   ListSwitch: ({ section, onChange }: { section: string; onChange: (to: string) => void }) => (
     <button
       data-section={section}
@@ -95,8 +113,17 @@ const { showGroceriesSection } = await import("@/lib/groceries-section");
 
 describe("the Groceries page", () => {
   beforeEach(() => {
+    windowed.unfolded = false;
     act(() => showGroceriesSection("list"));
-    scroll.offset.set(0);
+    scroll.scrolled.set(null);
+  });
+
+  it("moves the switch into the bar on an unfolded Duo", () => {
+    windowed.unfolded = true;
+    render(<GroceriesScreen />);
+
+    expect(screen.queryByTestId("switch")).toBeNull();
+    expect(screen.getByTestId("list-section").getAttribute("data-header-items")).toBe("1");
   });
 
   it("mounts only the shown section, the switch swapping one for the other", () => {
@@ -118,20 +145,20 @@ describe("the Groceries page", () => {
 
   it("starts the switch at the top with the new section, which opens at its top", () => {
     render(<GroceriesScreen />);
-    scroll.offset.set(30);
+    scroll.scrolled.set(30);
 
     fireEvent.click(screen.getByTestId("switch"));
 
-    expect(scroll.offset.get()).toBe(0);
+    expect(scroll.scrolled.get()).toBeNull();
   });
 
   it("starts the switch at the top when a link shows the Pantry", () => {
     render(<GroceriesScreen />);
-    scroll.offset.set(30);
+    scroll.scrolled.set(30);
 
     act(() => showGroceriesSection("pantry"));
 
-    expect(scroll.offset.get()).toBe(0);
+    expect(scroll.scrolled.get()).toBeNull();
   });
 
   it("keeps the list's folds and the Pantry's field across switches", () => {

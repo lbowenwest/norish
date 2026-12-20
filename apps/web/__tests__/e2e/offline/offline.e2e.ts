@@ -4,11 +4,13 @@
  * stopped for the offline phases. Serial by design — the tests share one
  * browser context (one origin profile) and one server lifecycle.
  */
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 
 import type { OfflineHarness } from "./fixture";
 import { readDevicePreferences, setDevicePreferences } from "../harness/device-preferences";
 import { readOfflineStore } from "../harness/offline-store";
+import { addTypedToPantry, openAddToPantry, tomorrowHere, typeExpiryDate } from "../harness/pantry";
 import { callTrpc } from "../harness/trpc";
 import {
   expect,
@@ -516,13 +518,22 @@ test("offline, typed foods and Add to pantry join the Pantry queued, and sync wh
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Typed text joins the Pantry at once and is resolved once synced.
-  await page.getByTestId("pantry-name").fill("warm set oats");
-  await page.getByTestId("pantry-name").press("Enter");
+  await addTypedToPantry(page, "warm set oats");
   await expect(page.locator('[data-pantry-ingredient="warm set oats"]')).toBeVisible();
   // Queued before anything navigates, or the navigation can abort the add.
   await expect
     .poll(async () => (await readOutbox(page)).map(({ path }) => path))
-    .toEqual(["pantry.add"]);
+    .toEqual(["pantry.addFood"]);
+
+  // A text of two foods is neither until the server splits it, so it opens nothing meanwhile.
+  await addTypedToPantry(page, "warm set rye, warm set spelt");
+  const both = page.locator('[data-pantry-ingredient="warm set rye and warm set spelt"]');
+
+  await expect(both).toBeVisible();
+  await expect(both.getByRole("button", { name: /^warm set rye/ })).toHaveCount(0);
+  await expect
+    .poll(async () => (await readOutbox(page)).map(({ path }) => path))
+    .toEqual(["pantry.addFood", "pantry.addFood"]);
 
   // Add to pantry, while adding the warmed recipe: the line moves under In your pantry.
   await page.goto(`/recipes/${SEEDED_RECIPE_ID}`);
@@ -535,23 +546,29 @@ test("offline, typed foods and Add to pantry join the Pantry queued, and sync wh
   ).not.toBeChecked();
   await expect
     .poll(async () => (await readOutbox(page)).map(({ path }) => path))
-    .toEqual(["pantry.add", "pantry.add"]);
+    .toEqual(["pantry.addFood", "pantry.addFood", "pantry.addFood"]);
 
-  // Unsynced, neither row opens anything yet.
+  // Unsynced, a row of one food already opens its panel.
   await page.goto("/groceries/pantry");
-  await expect(page.locator('[data-pantry-ingredient="warm set oats"]')).toBeVisible();
-  await expect(page.locator(`[data-pantry-ingredient="${SEEDED_RECIPE_LINE}"]`)).toBeVisible();
-  await expect(page.getByRole("button", { name: "warm set oats", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: SEEDED_RECIPE_LINE, exact: true })).toHaveCount(0);
+  for (const name of ["warm set oats", SEEDED_RECIPE_LINE]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await page.getByRole("button", { name: "Close panel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
 
-  // Both reach the server once it is back, and the rows open their panels.
+  // All reach the server once it is back, and the rows open, each of the two foods its own.
   await offline.transition("live");
   await page.goto("/");
   await expect.poll(() => readOutbox(page), { timeout: 30_000 }).toHaveLength(0);
   await page.goto("/groceries/pantry");
-  await page.getByRole("button", { name: "warm set oats", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "warm set oats" })).toBeVisible();
-  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(both).toHaveCount(0);
+  for (const name of ["warm set oats", "warm set rye", "warm set spelt"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("dialog", { name })).toBeVisible();
+    await page.getByRole("button", { name: "Close panel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
   await expect(page.getByRole("button", { name: SEEDED_RECIPE_LINE, exact: true })).toBeVisible();
 });
 
@@ -562,7 +579,7 @@ test("offline, Remove from the Pantry and Save leaves it at once, and syncs when
       await callTrpc<{ name: string }[]>(
         offline.baseURL,
         await offline.context.cookies(),
-        "pantry.list"
+        "pantry.entries"
       )
     ).map((food) => food.name);
 
@@ -578,12 +595,94 @@ test("offline, Remove from the Pantry and Save leaves it at once, and syncs when
   await expect(page.locator(`[data-pantry-ingredient="${name}"]`)).toHaveCount(0);
   await expect
     .poll(async () => (await readOutbox(page)).map(({ path }) => path))
-    .toEqual(["pantry.remove"]);
+    .toEqual(["pantry.saveFood"]);
 
   await offline.transition("live");
   await page.goto("/");
   await expect.poll(() => readOutbox(page), { timeout: 30_000 }).toHaveLength(0);
   await expect.poll(serverNames).not.toContain(name);
+});
+
+test("offline, an entry is added with a date, thrown away, run out, bought and restocked", async () => {
+  const name = "warm set plum";
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const server = async () =>
+    callTrpc<{ name: string; amount: number | null; runOut: boolean }[]>(
+      offline.baseURL,
+      await offline.context.cookies(),
+      "pantry.entries"
+    );
+  const card = page.locator(`[data-pantry-ingredient="${name}"]`);
+
+  await callTrpc(offline.baseURL, await offline.context.cookies(), "pantry.add", {
+    id: randomUUID(),
+    name,
+    expiryDate: yesterday,
+  });
+  await page.goto("/groceries/pantry");
+  await expect(card).toContainText("Expired");
+  await expect.poll(() => persistedReadsHold(page, yesterday)).toBe(true);
+  await offline.transition("stopped");
+  await page.goto("/groceries/pantry");
+
+  const add = await openAddToPantry(page);
+
+  await add.getByTestId("pantry-name").fill("3 warm set pears");
+  await typeExpiryDate(add, tomorrowHere());
+  await add.getByTestId("add-pantry-ingredient").click();
+  const pears = page.locator('[data-pantry-ingredient="warm set pears"]');
+
+  await expect(pears).toContainText("3×");
+  await expect(pears).toContainText("Expires tomorrow");
+
+  // The entry added offline is edited and used up before the server has seen it.
+  const pearsPanel = page.getByRole("dialog", { name: "warm set pears" });
+  const openPears = () => pears.getByRole("button", { name: /^warm set pears, / }).click();
+
+  await openPears();
+  await pearsPanel.getByRole("button", { name: /^Edit / }).click();
+  await pearsPanel.getByLabel("Amount").fill("4");
+  await pearsPanel.getByRole("button", { name: "Done" }).click();
+  await pearsPanel.getByTestId("pantry-food-save").click();
+  await expect(pears).toContainText("4×");
+  await openPears();
+  await pearsPanel.getByRole("button", { name: "Used" }).click();
+  await pearsPanel.getByTestId("pantry-food-save").click();
+  await expect(pears).toContainText("Run out");
+
+  await card.getByRole("button", { name: /^warm set plum, Expired/ }).click();
+  const panel = page.getByRole("dialog", { name });
+
+  await panel.getByRole("button", { name: "Thrown away" }).click();
+  await panel.getByTestId("pantry-food-save").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card).toContainText("Run out");
+
+  await card.getByRole("button", { name: "Add to groceries" }).click();
+  await expect(card.getByTestId("on-the-list")).toBeVisible();
+  await card.getByRole("button", { name: "Restock" }).click();
+  await panel.getByTestId("pantry-food-save").click();
+  await expect(card).not.toContainText("Run out");
+  await expect
+    .poll(async () => (await readOutbox(page)).map(({ path }) => path))
+    .toEqual([
+      "pantry.addFood",
+      "pantry.saveFood",
+      "pantry.saveFood",
+      "pantry.saveFood",
+      "groceries.create",
+      "pantry.saveFood",
+    ]);
+
+  await offline.transition("live");
+  await page.goto("/");
+  await expect.poll(() => readOutbox(page), { timeout: 30_000 }).toHaveLength(0);
+  await expect
+    .poll(async () => (await server()).find((food) => food.name === name)?.runOut)
+    .toBe(false);
+  await expect
+    .poll(async () => (await server()).find((food) => food.name === "warm set pears"))
+    .toMatchObject({ amount: 4, runOut: true });
 });
 
 /**

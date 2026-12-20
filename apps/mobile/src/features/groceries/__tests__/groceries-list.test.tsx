@@ -30,7 +30,9 @@ vi.mock(
   "@/components/tab-list-marker",
   () => import("../../../../__tests__/mocks/tab-list-marker")
 );
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react-native-reanimated", () => import("../../../../__tests__/mocks/reanimated"));
 vi.mock("react-native-worklets", () => ({ scheduleOnRN: () => {} }));
 vi.mock("react-intl", () => ({
@@ -42,7 +44,7 @@ vi.mock("@/components/amount-name", () => ({
   AmountName: ({ name }: { name: string }) => name,
   amountNameLabel: (amount: string, name: string) => `${amount} ${name}`,
 }));
-vi.mock("@/lib/home-indicator", () => ({ homeIndicator: 0 }));
+vi.mock("@/lib/home-indicator", () => ({ useHomeIndicator: () => 0 }));
 vi.mock("@norish/shared-react/recipes", () => ({
   useUnitFormatter: () => ({ formatSpacedAmountUnit: (amount: number | null) => String(amount) }),
 }));

@@ -1,6 +1,12 @@
 import type { Locator } from "@playwright/test";
 
+import { saveOpenFoodFactsProduct } from "@norish/db/repositories/barcodes";
+
+import { signedInContext } from "../harness/auth";
+import { barcodeRecording, cameraBrowser } from "../harness/barcode-camera";
 import { BUILT_BASE_PATH } from "../harness/build";
+import { createRecipe, openTab, waitForRecipe } from "../harness/recipes";
+import { serveSites } from "../harness/site-icons";
 import { AVATAR, expect, GROCERY_NAME, OWNER, RECIPE_ID, RECIPE_NAME, test } from "./fixture";
 
 test.describe.configure({ mode: "serial" });
@@ -48,6 +54,33 @@ test("serves every surface, its assets and its media under the base path", async
   await page.getByRole("tab", { name: "Household" }).click();
   await expect(page).toHaveURL(at("/settings/household"));
   await expect(page.getByRole("heading", { name: "Join household", exact: true })).toBeVisible();
+});
+
+test("shows a source site's icon under the base path", async ({
+  basePath: { at, baseURL, cookies, page },
+}) => {
+  const sites = await serveSites();
+
+  try {
+    const id = await createRecipe(baseURL, cookies, "Prefixed Soup", ["prefixed tomato"], {
+      steps: [{ order: 0, step: "Simmer.", systemUsed: "metric" }],
+      url: sites.withIcon,
+    });
+    const { siteIcon } = await waitForRecipe(baseURL, cookies, id, (recipe) => !!recipe.siteIcon);
+
+    await page.goto(at(`/recipes/${id}`));
+    await openTab(page, "Info");
+
+    const image = page
+      .getByRole("link", { name: "Source localhost", exact: true })
+      .filter({ visible: true })
+      .locator("img");
+
+    await expect(image).toHaveJSProperty("src", `${baseURL}${siteIcon}`);
+    await expectLoaded(image);
+  } finally {
+    await sites.close();
+  }
 });
 
 test("serves a manifest that starts and scopes at the base path", async ({
@@ -197,4 +230,61 @@ test("signs out to the base path's login page", async ({ basePath: { at, page } 
   await page.getByRole("button", { name: "Open user menu" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(at("/login?logout=true"));
+});
+
+test("scans a barcode with the reader's wasm served under the base path", async ({
+  basePath: { at, baseURL, origin },
+  playwright,
+}) => {
+  const code = "8718907412308";
+
+  await saveOpenFoodFactsProduct({
+    code,
+    productName: "prefixed milk",
+    quantity: 1,
+    quantityUnit: "l",
+    ingredientTags: [],
+  });
+  const browser = await cameraBrowser(
+    playwright.chromium,
+    barcodeRecording([
+      { code, seconds: 2 },
+      { code: null, seconds: 1 },
+    ])
+  );
+
+  try {
+    // Signed in afresh: signing out above ended the harness's session.
+    const context = await signedInContext(browser, baseURL, OWNER);
+
+    // The wasm reader in place of a native BarcodeDetector, on every machine.
+    await context.addInitScript(() => {
+      delete (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector;
+    });
+    const page = await context.newPage();
+    const wasm: Array<{ url: string; status: number }> = [];
+    const strays: string[] = [];
+
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+
+      if (url.pathname.endsWith(".wasm")) wasm.push({ url: url.href, status: response.status() });
+      const inside =
+        url.pathname === BUILT_BASE_PATH || url.pathname.startsWith(`${BUILT_BASE_PATH}/`);
+
+      if (url.origin === origin && !inside) strays.push(url.pathname);
+    });
+
+    await page.goto(at("/groceries/pantry"));
+    await page.getByTestId("add-to-pantry").click();
+    await page.getByRole("button", { name: "Scan a barcode" }).click();
+    await expect(page.getByRole("dialog", { name: "prefixed milk" })).toBeVisible();
+
+    expect(wasm).toHaveLength(1);
+    expect(wasm[0]!.url.startsWith(`${baseURL}/_next/static/`)).toBe(true);
+    expect(wasm[0]!.status).toBe(200);
+    expect(strays).toEqual([]);
+  } finally {
+    await browser.close();
+  }
 });

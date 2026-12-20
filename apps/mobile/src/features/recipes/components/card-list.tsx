@@ -14,23 +14,21 @@ import Animated, {
 import { Loader } from "@/components/loader";
 import { TabListMarker } from "@/components/tab-list-marker";
 import { SCROLLED_PAST } from "@/components/tab-root-header";
-import { homeIndicator } from "@/lib/home-indicator";
+import { useHomeIndicator } from "@/lib/home-indicator";
 import { closeOpenRow } from "@/lib/open-row";
 import { useTabBarMinimised } from "@/lib/tab-accessory-placement";
 import { tabListBottomInset } from "@/lib/tab-bar-placement";
+import { useWindowLayout } from "@/lib/window-layout";
 import { FlashList } from "@shopify/flash-list";
 import { useIsFocused } from "expo-router";
 
 import type { RecipeViewMode } from "@norish/shared/contracts/zod/device-preferences";
 
+import { cellSpacing, libraryColumns } from "../utils/card-grid";
 import { LOAD_MORE_FOOTER_HEIGHT, loadMoreFooterBox } from "../utils/load-more-footer";
 
 /** The height of the page-coloured fade over a list's end: one height, or one at rest and one once scrolled. */
 export type FadeHeight = number | { rest: number; scrolled: number };
-
-// The grid's outer edge and the gap between its two columns.
-const GRID_EDGE = 20;
-const GRID_GAP = 12;
 
 type ScrollRefs = { animated: AnimatedRef<Animated.ScrollView>; marked: boolean };
 const ScrollRefsContext = createContext<ScrollRefs | null>(null);
@@ -47,6 +45,20 @@ function TabScrollView({ ref, ...props }: ScrollViewProps & { ref?: Ref<Animated
   const scroller = <Animated.ScrollView {...props} ref={attach} />;
 
   return refs?.marked ? <TabListMarker>{scroller}</TabListMarker> : scroller;
+}
+
+/** The load-more spinner centred between the last card and the accessory, expanded or inline. */
+function LoadMoreFooter({ homeIndicator }: { homeIndicator: number }) {
+  const minimised = useTabBarMinimised();
+
+  return (
+    <View style={{ height: LOAD_MORE_FOOTER_HEIGHT }}>
+      {/* From the last card down to the accessory's top, over the end padding below the strip. */}
+      <View className="absolute inset-x-0" style={loadMoreFooterBox(homeIndicator, minimised)}>
+        <Loader centred />
+      </View>
+    </View>
+  );
 }
 
 /**
@@ -67,6 +79,8 @@ export function CardList<Row>({
   insets = "never",
   scroll,
   query,
+  bottomInset,
+  underSideBar = false,
   testID,
 }: {
   rows: Row[];
@@ -86,10 +100,14 @@ export function CardList<Row>({
   scroll: TabScroll;
   /** What the rows answer: a new one shows from the list's top. */
   query: unknown;
+  /** Where the list ends, up from the bottom, in place of the tab bar's. */
+  bottomInset?: number;
+  /** The list runs on under the side bar its screen clears, its rows padded where they would end. */
+  underSideBar?: boolean;
   testID?: string;
 }) {
   const { offset, barBottom } = scroll;
-  const minimised = useTabBarMinimised();
+  const homeIndicator = useHomeIndicator();
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const scrolled = useScrollOffset(scrollRef);
   const [refs] = useState(() => ({ animated: scrollRef, marked: insets === "automatic" }));
@@ -102,24 +120,26 @@ export function CardList<Row>({
           : fadeHeight.rest,
   }));
   const listRef = useRef<FlashListRef<Row>>(null);
-  // The view switches a commit after FlashList drops its layouts, which it would otherwise carry
-  // from grid to list, leaving gaps once a card was deleted.
-  const [shown, setShown] = useState(variant);
-  const isGrid = shown === "grid";
+  const layout = useWindowLayout();
+  const { unfolded } = layout;
+  const columns = libraryColumns(variant, unfolded);
+  // The view and its columns switch a commit after FlashList drops its layouts, which it would
+  // otherwise carry from grid to list, leaving gaps once a card was deleted.
+  const [shown, setShown] = useState({ variant, columns });
+  const isGrid = shown.variant === "grid";
   const focused = useIsFocused();
   const [shownQuery, setShownQuery] = useState(query);
 
-  // An automatic inset rests the list at minus the bar's bottom.
   useAnimatedReaction(
     () => scrolled.value,
-    (y) => offset.set(y + barBottom)
+    (y) => scroll.scrolled.set(y)
   );
 
   useLayoutEffect(() => {
-    if (shown === variant) return;
+    if (shown.variant === variant && shown.columns === columns) return;
     listRef.current?.clearLayoutCacheOnUpdate();
-    setShown(variant);
-  }, [shown, variant]);
+    setShown({ variant, columns });
+  }, [shown, variant, columns]);
 
   // A new query lands at rest, a no-op when the list is there already. The automatic inset rests
   // above 0, which a scroll reaches only with scrollToOverflowEnabled.
@@ -145,48 +165,37 @@ export function CardList<Row>({
           ref={listRef}
           ListEmptyComponent={empty}
           ListFooterComponent={
-            isFetchingNextPage ? (
-              <View style={{ height: LOAD_MORE_FOOTER_HEIGHT }}>
-                {/* From the last card down to the accessory's top, over the end padding below the strip. */}
-                <View
-                  className="absolute inset-x-0"
-                  style={loadMoreFooterBox(homeIndicator, minimised)}
-                >
-                  <Loader centred />
-                </View>
-              </View>
-            ) : undefined
+            isFetchingNextPage ? <LoadMoreFooter homeIndicator={homeIndicator} /> : undefined
           }
           ListHeaderComponent={header}
-          contentContainerStyle={{ paddingBottom: tabListBottomInset(homeIndicator) }}
+          contentContainerStyle={{
+            paddingBottom: bottomInset ?? tabListBottomInset(homeIndicator),
+            ...layout.barSide.padding(underSideBar ? layout.underSideBar : 0),
+          }}
           contentInsetAdjustmentBehavior={insets}
           data={rows}
           keyExtractor={rowKey}
           // Its default keeps the old first card in place, so a new query lands part-way down.
           maintainVisibleContentPosition={{ disabled: true }}
-          numColumns={isGrid ? 2 : 1}
+          numColumns={shown.columns}
           renderItem={({ item, index }) => (
-            // Keyed by the view, so a toggle mounts fresh cards: a native card kept across it could
-            // keep the other view's width, as a list-wide card overlapping its grid neighbour.
+            // Keyed by the layout, so a toggle or a fold mounts fresh cards: a native card kept across
+            // it could keep the other width, as a list-wide card overlapping its grid neighbour.
             <View
-              key={shown}
-              className={isGrid ? "flex-1 flex-row pb-3" : "px-5 pb-3"}
-              style={
-                isGrid
-                  ? {
-                      paddingLeft: index % 2 === 0 ? GRID_EDGE : GRID_GAP / 2,
-                      paddingRight: index % 2 === 0 ? GRID_GAP / 2 : GRID_EDGE,
-                    }
-                  : undefined
-              }
+              key={`${shown.variant}:${shown.columns}`}
+              className={isGrid ? "flex-1 flex-row pb-3" : "pb-3"}
+              style={cellSpacing(index % shown.columns, shown.columns)}
             >
-              {renderCard(item, shown)}
+              {renderCard(item, shown.variant)}
             </View>
           )}
           renderScrollComponent={TabScrollView}
           scrollEventThrottle={16}
           scrollToOverflowEnabled
-          style={{ flex: 1 }}
+          style={{
+            flex: 1,
+            ...layout.barSide.margin(underSideBar ? -layout.sideBar : -layout.endBleed),
+          }}
           testID={testID}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.6}

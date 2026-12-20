@@ -53,6 +53,10 @@ const list = vi.hoisted(
     }
 );
 
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() => [402, 874, 0])
+);
+
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
 
@@ -120,6 +124,8 @@ const state = {
   setCollapsed: vi.fn(),
   openGroups: new Set<string>(),
   setOpenGroups: vi.fn(),
+  placement: new Map(),
+  setPlacement: vi.fn(),
 };
 
 /** Drops the row `key` where `toKey` is, as the drag list reports it. */

@@ -1,53 +1,69 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLargeText } from "@/hooks/use-large-text";
 import { TAB_ROUTES } from "@/lib/tab-routes";
+import { useWindowLayout } from "@/lib/window-layout";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useIntl } from "react-intl";
 
-import { useSpellingRules } from "@norish/shared-react/config";
 import {
-  useOnTheList,
+  usePantryFoods,
   usePantryQuery,
   usePantrySuggestions,
   usePutOnTheList,
 } from "@norish/shared-react/groceries";
 import { useIngredientIcons } from "@norish/shared-react/ingredients";
-import { searchPantry } from "@norish/shared/lib/pantry";
+import { markHousehold } from "@norish/shared-react/offline";
 
 import type { PantryActions } from "../components/pantry-rows";
+import { pantryAddStart } from "../utils/pantry-add-requests";
 import { pantryRows } from "../utils/pantry-rows";
-import { useKeepingField } from "./use-keeping-field";
 
 /** The Pantry's state, held by the Groceries page so it outlives a switch to the list: what the
  * field narrows (it only filters), what is folded, and what a row does. */
 export function usePantryScreen() {
   const intl = useIntl();
   const router = useRouter();
-  const rules = useSpellingRules();
+  const queryClient = useQueryClient();
   const { items, isRead, isUnavailable } = usePantryQuery();
   const { suggestions: offered } = usePantrySuggestions(items);
-  const onTheList = useOnTheList(items);
   const { put } = usePutOnTheList(intl.locale);
-  const { draft, setDraft, typed, keep } = useKeepingField(items, intl.locale, rules);
+  const [draft, setDraft] = useState("");
   const [startedEmpty, setStartedEmpty] = useState<boolean | null>(null);
   const [folded, setFolded] = useState<boolean | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const kept = searchPantry(items, draft, intl.locale, rules);
+  const { unfolded } = useWindowLayout();
+
+  useEffect(() => pantryAddStart.drop, []);
+  // Two cards a row; one once the text is too large for two to hold their words.
+  const columns = useLargeText() ? 1 : 2;
+  const { foods, found, isOnTheList } = usePantryFoods(items, draft, intl.locale);
 
   // "From your recipes" opens when the Pantry was empty as it was first read.
   if (startedEmpty === null && isRead) setStartedEmpty(items.length === 0);
 
   const suggestionsOpen = folded === null ? startedEmpty === true : !folded;
-  const rows = pantryRows({ items, kept, onTheList, offered }, { typed, suggestionsOpen, showAll });
+  const rows = pantryRows(
+    { foods, found, isOnTheList, offered },
+    { typed: draft.trim(), suggestionsOpen, showAll, columns, unfolded }
+  );
 
   useIngredientIcons([
-    ...kept.map((item) => item.ingredientId),
+    ...items.map((item) => item.ingredientId),
     ...(suggestionsOpen ? offered.map((food) => food.ingredientId) : []),
   ]);
 
   const actions: PantryActions = {
-    open: (item) => router.push({ pathname: TAB_ROUTES.groceries.food, params: { id: item.id } }),
+    open: (item, restock) =>
+      router.push({
+        pathname: TAB_ROUTES.groceries.food,
+        params: { id: item.id, ...(restock && { restock: "1" }) },
+      }),
     putOnTheList: put,
-    keep,
+    add: (food, step) => {
+      if (pantryAddStart.request({ food, step, ...markHousehold(queryClient) }))
+        router.push(TAB_ROUTES.groceries.pantryAdd);
+    },
     fold: setFolded,
     showMore: () => setShowAll(true),
   };

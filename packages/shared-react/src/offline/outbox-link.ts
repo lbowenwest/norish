@@ -1,21 +1,5 @@
-/**
- * The Outbox tRPC mutation link.
- *
- * Sits ahead of the transport, in front of every mutation. When a mutation
- * fails because the backend is unreachable, it runs the input through the
- * explicit Outbox codec (`FormData` becomes a tagged ordered entry list;
- * everything else is structured-cloned), **awaits** the storage write, and
- * only then propagates the backend-unreachable error — that signal is the
- * Queued outcome the hero hooks key off, so Queued now means durably stored
- * (ADR-0009). If admission fails, the propagated error is marked so those
- * same consumers present a real failure and roll back instead.
- *
- * Mutations of {@link isUncaptured} procedures pass straight through: never stored or timed.
- *
- * Replayed mutations carry a marker context and are skipped, so a replay is
- * never re-captured. A `recipes.update` saved while one of its id waits unsent replaces that
- * entry in one atomic change, which Replay's mark on an entry it sends excludes.
- */
+/** The Outbox's tRPC link: stores a mutation the backend could not be reached for before passing
+ * the error on (ADR-0009). Replays and {@link isUncaptured} procedures pass straight through. */
 
 import type { HTTPHeaders, Operation, OperationLink, TRPCLink } from "@trpc/client";
 import type { AnyTRPCRouter } from "@trpc/server";
@@ -38,10 +22,19 @@ import { isStaleResult } from "./error-classification";
 import { householdAtStart } from "./household";
 import { encodedFormDataId, encodeOutboxInput, isEncodedFormData } from "./input-codec";
 import { runIfLeader } from "./leader";
+import { referencesParkedEntity } from "./replay";
 import { isOutboxReplayContext } from "./replay-client";
 import { isAccountScoped, isUncaptured } from "./uncaptured";
 
 const log = createClientLogger("OutboxLink");
+
+/** A write's own tRPC context that has it follow the ordered writes as they follow each other:
+ * behind a pending one, and aborted as they are, since a write in a scope holds up those after it. */
+export const AFTER_ORDERED_WRITES = { afterOrderedWrites: true } as const;
+
+const isOrdered = ({ orderedWrites }: OutboxLinkDependencies, { path, context }: Operation) =>
+  (orderedWrites?.has(path) ?? false) ||
+  (context as Partial<typeof AFTER_ORDERED_WRITES>).afterOrderedWrites === true;
 
 /** An opted-in write unanswered this long is aborted and queued: Replay sends it again. */
 export const MUTATION_SEND_TIMEOUT_MS = 20_000;
@@ -73,6 +66,10 @@ interface OutboxLinkDependencies {
   replayHeaderValue: string;
   /** Procedures that save a whole entity at the version it was read at; they create nothing. */
   wholeEdits?: ReadonlySet<string>;
+  /** Procedures that build on each other: one waits behind every pending one of them. */
+  orderedWrites?: ReadonlySet<string>;
+  /** By procedure, the one that creates what it writes to: it waits behind a pending creation of it. */
+  afterCreates?: ReadonlyMap<string, string>;
   /** Procedures whose send, live or replayed, is aborted after {@link MUTATION_SEND_TIMEOUT_MS}. */
   timedWrites?: ReadonlySet<string>;
   /** The Replay lock: while a context holds it, another process's mark on an entry is live. */
@@ -164,6 +161,15 @@ function withHousehold(deps: OutboxLinkDependencies, op: Operation): Operation {
 
 const idOf = (input: unknown) => (input as { id?: unknown } | null)?.id;
 
+/** The client-minted ids a create names, of one row or several. */
+const createdIds = (input: unknown) =>
+  new Set(
+    [input]
+      .flat()
+      .flatMap((row) => idOf(row) ?? [])
+      .filter((id) => typeof id === "string")
+  );
+
 type WholeEdit = { version?: unknown; data?: Record<string, unknown> };
 
 /** The later edit on the earlier one's version: what it leaves out keeps the earlier's value. */
@@ -173,23 +179,34 @@ function mergedEdit(earlier: unknown, later: unknown): WholeEdit {
   return { ...(later as WholeEdit), version, data: { ...data, ...(later as WholeEdit).data } };
 }
 
-/** Put a whole edit in place of its recipe's unsent pending entry, on that entry's version. */
-async function replaceUnsent(
+/**
+ * What a gated write finds pending: "none", so it is sent live; else it is stored behind what it
+ * must follow ("kept"), or a whole edit takes the place of its recipe's unsent entry ("replaced").
+ */
+async function waitsBehind(
   deps: OutboxLinkDependencies,
   op: Operation
 ): Promise<"replaced" | "kept" | "none"> {
   const ownerId = deps.owner();
-  const pending = ownerId ? await deps.store.forOwner(ownerId, "pending") : [];
+  const ordered = isOrdered(deps, op);
+  const creator = deps.afterCreates?.get(op.path);
+  const read = ownerId ? deps.store.forOwner(ownerId, "pending") : Promise.resolve([]);
+  // A queue that can't be read holds no creation Replay could send: the write to it goes out.
+  const pending = await (creator ? read.catch((): OutboxEntry[] => []) : read);
   const last = pending
     .filter(
       (entry) =>
-        entry.path === op.path &&
-        idOf(entry.input) === idOf(op.input) &&
-        entry.householdId === householdOf(op.context)
+        entry.householdId === householdOf(op.context) &&
+        (ordered
+          ? deps.orderedWrites?.has(entry.path)
+          : creator
+            ? entry.path === creator && referencesParkedEntity(op.input, createdIds(entry.input))
+            : entry.path === op.path && idOf(entry.input) === idOf(op.input))
     )
     .at(-1);
 
   if (!last) return "none";
+  if (ordered || creator) return "kept";
   const own = deps.store.process;
   const take = (otherMarksStale: boolean) =>
     deps.store.change(last.seq, (stored) =>
@@ -255,7 +272,8 @@ export function createOutboxLink<TRouter extends AnyTRPCRouter>(
               }
             );
         };
-        const timer = deps.timedWrites?.has(op.path)
+        const timed = deps.timedWrites?.has(op.path) || isOrdered(deps, op);
+        const timer = timed
           ? setTimeout(() => {
               subscription.unsubscribe();
               fail(timedOutError());
@@ -285,9 +303,10 @@ export function createOutboxLink<TRouter extends AnyTRPCRouter>(
 
       if (isUncaptured(op.path)) return next(op);
 
+      const wholeEdit = deps.wholeEdits?.has(op.path) && typeof idOf(op.input) === "string";
+
       if (
-        !deps.wholeEdits?.has(op.path) ||
-        typeof idOf(op.input) !== "string" ||
+        (!wholeEdit && !isOrdered(deps, op) && !deps.afterCreates?.has(op.path)) ||
         isOutboxReplayContext(op.context, deps.replayHeaderValue)
       ) {
         return capture({ op, next });
@@ -297,7 +316,7 @@ export function createOutboxLink<TRouter extends AnyTRPCRouter>(
         let subscription: Unsubscribable | null = null;
         let closed = false;
 
-        replaceUnsent(deps, op)
+        waitsBehind(deps, op)
           .then(async (found) => {
             if (found === "kept") await captureToOutbox(deps, op.path, op.input, op.context);
 
@@ -311,7 +330,10 @@ export function createOutboxLink<TRouter extends AnyTRPCRouter>(
               subscription = capture({ op, next }).subscribe({
                 next: (value) => {
                   // Refused live: nothing is stored, the reader is told once.
-                  if (isStaleResult("data" in value.result ? value.result.data : null)) {
+                  if (
+                    wholeEdit &&
+                    isStaleResult("data" in value.result ? value.result.data : null)
+                  ) {
                     deps.onConflict?.();
                   }
                   observer.next(value);

@@ -12,7 +12,16 @@ const renders = vi.hoisted(() => [] as string[]);
 // Each programmatic scroll's offset.
 const scrolls = vi.hoisted(() => [] as number[]);
 
-vi.mock("@/lib/home-indicator", () => ({ homeIndicator: 0 }));
+const minimisedReads = vi.hoisted(() => ({ count: 0 }));
+const duo = vi.hoisted(() => ({ unfolded: false }));
+
+vi.mock("react-native-safe-area-context", () => ({}));
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() =>
+    duo.unfolded ? [951, 669, 84] : [466, 678, 84]
+  )
+);
+vi.mock("@/lib/home-indicator", () => ({ useHomeIndicator: () => 0 }));
 vi.mock("react-native", () => ({ View: ({ children }: { children?: ReactNode }) => children }));
 vi.mock("expo-router", () => ({ useIsFocused: () => true }));
 vi.mock(
@@ -56,7 +65,13 @@ vi.mock("@/components/tab-list-marker", () => ({
 vi.mock("@/components/tab-root-header", () => ({ SCROLLED_PAST: 40 }));
 vi.mock("@/lib/open-row", () => ({ closeOpenRow: () => {} }));
 vi.mock("@/lib/tab-bar-placement", () => ({ tabListBottomInset: () => 0 }));
-vi.mock("@/lib/tab-accessory-placement", () => ({ useTabBarMinimised: () => false }));
+vi.mock("@/lib/tab-accessory-placement", () => ({
+  useTabBarMinimised: () => {
+    minimisedReads.count += 1;
+
+    return false;
+  },
+}));
 
 const { CardList } = await import("@/features/recipes/components/card-list");
 
@@ -97,6 +112,20 @@ describe("CardList", () => {
     renders.length = 0;
     drawn.cards.length = 0;
     scrolls.length = 0;
+    minimisedReads.count = 0;
+    duo.unfolded = false;
+  });
+
+  it("draws twice the columns unfolded, a grid of 4 and a list of 2, and follows a fold", () => {
+    const { rerender } = render(list("grid"));
+
+    duo.unfolded = true;
+    rerender(list("grid"));
+    rerender(list("list"));
+    duo.unfolded = false;
+    rerender(list("list"));
+
+    expect(renders).toEqual(["2", "clear", "4", "clear", "2", "clear", "1"]);
   });
 
   it("lands a new query at the automatic inset's rest, and leaves the list be otherwise", () => {
@@ -126,5 +155,11 @@ describe("CardList", () => {
     rerender(list("grid"));
 
     expect(renders).toEqual(["2", "clear", "1", "clear", "2"]);
+  });
+
+  it("does not subscribe the list to tab-bar minimisation while not loading another page", () => {
+    render(list("grid"));
+
+    expect(minimisedReads.count).toBe(0);
   });
 });

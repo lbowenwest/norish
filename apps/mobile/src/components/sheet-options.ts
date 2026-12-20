@@ -11,6 +11,8 @@ export const EDITOR_OPTIONS = {
 const FORM_SHEET = {
   ...EDITOR_OPTIONS,
   presentation: "formSheet",
+  // Swiped down to close, even in a stack that turns its pages' swipe-back off.
+  gestureEnabled: true,
   // The glass shows through the header, as through the rest of the sheet.
   headerStyle: { backgroundColor: "transparent" },
 } as const satisfies NativeStackNavigationOptions;
@@ -50,7 +52,8 @@ export const FIXED_SHEET_OPTIONS = {
   sheetExpandsWhenScrolledToEdge: false,
 } as const satisfies NativeStackNavigationOptions;
 
-/** The full-screen media viewer: no header, faded in over the page, closed only by its button. */
+/** The full-screen media viewer and the barcode scanner: no header, faded in over the page, closed
+ * only by its button. */
 export const VIEWER_OPTIONS = {
   headerShown: false,
   presentation: "fullScreenModal",

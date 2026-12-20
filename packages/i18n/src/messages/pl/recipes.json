@@ -51,7 +51,8 @@
     "addToCalendar": "Dodaj do kalendarza",
     "deleteRecipe": "Usuń przepis",
     "recipeOptions": "Opcje przepisu",
-    "pantryCoverage": "{percent} składników w domu"
+    "pantryCoverage": "{percent} składników w domu",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Zobacz oryginalny przepis",
@@ -60,9 +61,10 @@
     "showMore": "Pokaż więcej",
     "showLess": "Pokaż mniej",
     "steps": "Kroki",
+    "stepIngredients": "{count, plural, one {# składnik} few {# składniki} many {# składników} other {# składnika}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# ocena} few {# oceny} many {# ocen} other {# oceny}}",
     "notes": "Notatki",
     "addToGroceries": "Dodaj do zakupów",
-    "ratingPrompt": "Co sądzisz o tym przepisie?",
     "notFound": "Nie znaleziono przepisu",
     "offline": "Ten przepis wymaga połączenia",
     "notFoundMessage": "Ten przepis nie istnieje lub nie masz uprawnień do jego wyświetlenia.",
@@ -80,7 +82,10 @@
     "increaseServings": "Więcej porcji",
     "multiplier": "Mnożnik",
     "rateStars": "Oceń na {count} z 5",
-    "stepPhoto": "Zdjęcie kroku"
+    "stepPhoto": "Zdjęcie kroku",
+    "rating": "Ocena",
+    "info": "Informacje",
+    "sections": "Sekcje przepisu"
   },
   "actions": {
     "plan": "Zaplanuj",
@@ -284,14 +289,13 @@
     "saturatedFat": "w tym kwasy tłuszczowe nasycone",
     "sugars": "w tym cukry",
     "sodium": "Sód",
-    "moreNutrients": "Więcej składników odżywczych",
-    "fewerNutrients": "Mniej składników odżywczych",
+    "details": "Szczegóły",
+    "barLabel": "Kalorie według składników odżywczych: {shares}",
     "starredMayBeHigher": "Nie każdy składnik ma tę wartość, więc wartości z * mogą być wyższe",
     "referenceIntake": "% referencyjnej dziennej wartości spożycia dla osoby dorosłej ({calories} kcal)",
     "showingPortions": "Wartości dla {count} {count, plural, one {porcji} other {porcji}}",
     "estimated": "Szacunkowo",
     "leftOut": "{count, plural, one {# niewliczony wiersz} few {# niewliczone wiersze} many {# niewliczonych wierszy} other {# niewliczonego wiersza}}",
-    "leftOutStarred": "{count, plural, one {# niewliczony wiersz} few {# niewliczone wiersze} many {# niewliczonych wierszy} other {# niewliczonego wiersza}}, więc wartości z * mogą być wyższe",
     "estimatedByAI": "oszacowane przez AI",
     "reasons": {
       "seasoning": "przyprawa",
@@ -306,8 +310,7 @@
     "decreasePortions": "Mniej porcji",
     "increasePortions": "Więcej porcji",
     "portions": "{count, plural, one {# porcja} few {# porcje} many {# porcji} other {# porcji}}",
-    "percentOfReference": "{percent}% z {amount}",
-    "percentOfDailyReference": "{percent}% dziennego wzorca {amount}"
+    "percentOfReference": "{percent}% z {amount}"
   },
   "measurementSystem": {
     "label": "System miar",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {porcja} few {porcje} many {porcji} other {porcji}}"
   },
   "cookingTime": {
-    "title": "Czas przygotowania",
     "prep": "Przygotowanie",
     "cook": "Gotowanie",
-    "other": "Pozostały czas",
-    "total": "Łącznie"
+    "other": "Pozostały czas"
   },
   "cookbooks": {
     "addCookbook": "Dodaj książkę",
@@ -452,13 +453,13 @@
     "panelTitle": "Dodaj do książki kucharskiej",
     "newWithRecipe": "Nowa książka z tym przepisem",
     "noneEditable": "Nie ma jeszcze książek kucharskich, które możesz edytować.",
-    "cardTitle": "W książkach kucharskich",
     "removeFromCookbook": "Usuń z książki",
     "noMatchingMembers": "Żaden przepis w tej książce nie odpowiada filtrom.",
     "membersLabel": "Przepisy w tej książce",
     "showMore": "Pokaż więcej",
     "willBeCreated": "Zostanie utworzona po zapisaniu",
     "manage": "Zarządzaj",
+    "more": "+{count} więcej",
     "addRecipes": "Dodaj przepisy",
     "addRecipesTitle": "Dodaj przepisy do {title}",
     "searchRecipes": "Szukaj przepisów",

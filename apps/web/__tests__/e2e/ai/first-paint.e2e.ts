@@ -31,7 +31,7 @@ import {
   setDevicePreferences,
 } from "../harness/device-preferences";
 import { removePlans } from "../harness/plans";
-import { readRecipe, waitForRecipe } from "../harness/recipes";
+import { openTab, readRecipe, waitForRecipe } from "../harness/recipes";
 import { callTrpc, queryTrpc } from "../harness/trpc";
 import { pathsNotLive, recordFrames, waitForLive } from "../realtime/support";
 import { expect, OWNER, test } from "./fixture";
@@ -143,6 +143,7 @@ const LIBRARY_SUBSCRIPTIONS = [
   "cookbooks.onMembershipChanged",
   "cookbooks.onDeleted",
   "pantry.onAdded",
+  "pantry.onUpdated",
   "pantry.onRemoved",
   "ratings.onRatingUpdated",
   "ratings.onRatingFailed",
@@ -343,12 +344,11 @@ test("a full load of the dashboard draws Today's meals for the reader's day, fro
   }
 });
 
-test("a full load of the calendar draws its opening range from the document, read again once live", async ({
-  browser,
-}) => {
+/** Opens the calendar at `path` on a note planned for `date`: no read until a subscription is live. */
+async function expectCalendarOpensFromDocument(browser: Browser, path: string, date: string) {
   await callApi("calendar.createItem", {
     id: crypto.randomUUID(),
-    date: new Date().toLocaleDateString("en-CA"),
+    date,
     slot: "Lunch",
     itemType: "note",
     title: "Served calendar note",
@@ -363,7 +363,7 @@ test("a full load of the calendar draws its opening range from the document, rea
   );
 
   try {
-    await page.goto("/calendar");
+    await page.goto(path);
     await expect(page.getByText("Served calendar note").first()).toBeVisible();
     await release();
     await waitForLive(frames, CALENDAR_SUBSCRIPTIONS);
@@ -371,6 +371,23 @@ test("a full load of the calendar draws its opening range from the document, rea
   } finally {
     await context.close();
   }
+}
+
+test("a full load of the calendar draws its opening range from the document, read again once live", async ({
+  browser,
+}) => {
+  await expectCalendarOpensFromDocument(
+    browser,
+    "/calendar",
+    new Date().toLocaleDateString("en-CA")
+  );
+});
+
+// A Monday has the fewest days above it in its range, so it is the day that could grow at once.
+test("a calendar opened on a Monday reads no further back until it is scrolled", async ({
+  browser,
+}) => {
+  await expectCalendarOpensFromDocument(browser, "/calendar?day=2026-01-05", "2026-01-05");
 });
 
 /** The library layout the server selected for one kind. */
@@ -478,39 +495,30 @@ async function amountFormatShown(page: Page): Promise<"fraction" | "decimal"> {
   return (await page.getByText("½", { exact: false }).count()) > 0 ? "fraction" : "decimal";
 }
 
-/** The rating and nutrition placeholders the server's recipe skeleton drew for one kind. */
-async function recipeSkeletonAsServed(browser: Browser, kind: DeviceKind, id: string) {
+/** Whether the server's recipe skeleton drew the favourite's placeholder for one kind. */
+async function favoriteInSkeletonAsServed(browser: Browser, kind: DeviceKind, id: string) {
   const { context, page } = await openStatic(browser, kind);
 
   try {
     await page.goto(`/recipes/${id}`);
     await expect(page.locator(".skeleton").first()).toBeAttached();
 
-    return {
-      rating: (await page.locator('[data-skeleton-part="rating"]').count()) > 0,
-      nutrition: (await page.locator('[data-skeleton-part="nutrition"]').count()) > 0,
-    };
+    return (await page.locator('[data-skeleton-part="favorite"]').count()) > 0;
   } finally {
     await context.close();
   }
 }
 
-test("a recipe skeleton leaves out the rating and nutrition hidden on the phone, only on a phone", async ({
+test("a recipe skeleton leaves out the favourite hidden on the phone, only on a phone", async ({
   browser,
 }) => {
   const id = await ensureRecipe();
 
-  await seed("phone", { hiddenItems: ["rating", "nutrition"] });
+  await seed("phone", { hiddenItems: ["favorites"] });
 
-  expect(await recipeSkeletonAsServed(browser, "phone", id)).toEqual({
-    rating: false,
-    nutrition: false,
-  });
-  // Nothing hidden: both placeholders.
-  expect(await recipeSkeletonAsServed(browser, "desktop", id)).toEqual({
-    rating: true,
-    nutrition: true,
-  });
+  expect(await favoriteInSkeletonAsServed(browser, "phone", id)).toBe(false);
+  // Nothing hidden: the placeholder.
+  expect(await favoriteInSkeletonAsServed(browser, "desktop", id)).toBe(true);
 });
 
 test("a full load of a recipe page carries the recipe in the server's markup", async ({
@@ -664,7 +672,11 @@ test("a Hidden Item stored for the phone is hidden only on a phone", async ({ br
 
     try {
       await page.goto(`/recipes/${id}`);
-      await expect(page.getByText(RECIPE.steps[0]!.step).first()).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("heading", { level: 1 }).filter({ visible: true })).toBeVisible({
+        timeout: 15_000,
+      });
+      await openTab(page, "Info");
+      await expect(page.getByTestId("credits-card").filter({ visible: true })).toHaveCount(1);
       await expect(page.locator("h2:visible").filter({ hasText: "Nutrition" })).toHaveCount(shown);
     } finally {
       await context.close();

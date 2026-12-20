@@ -155,7 +155,7 @@
         "description": "보고 싶지 않은 UI 요소를 숨깁니다",
         "placeholder": "숨긴 항목 없음",
         "options": {
-          "provenance": "출처",
+          "provenance": "유래",
           "nutrition": "영양 정보",
           "notes": "메모",
           "rating": "평점",
@@ -482,7 +482,7 @@
     "deleteTouches": {
       "recipeLines": "{count, plural, other {레시피 줄 #개는 텍스트를 유지하지만 이 재료와의 연결이 사라집니다}}",
       "groceries": "{count, plural, other {장보기 항목 #개는 텍스트를 유지하지만 이 재료와의 연결이 사라집니다}}",
-      "pantry": "{count, plural, other {식료품 저장실 항목 #개가 삭제됩니다}}"
+      "pantry": "{count, plural, other {팬트리 항목 #개가 삭제됩니다}}"
     },
     "markDistinct": "별개로 표시",
     "summary": "표기 {spellings}개{kinds, plural, =0 {} other {, 종류 #}}{parent, select, none {} other {, 상위: {parent}}}",
@@ -941,6 +941,8 @@
         "automatic": "새 재료에 자동 적용",
         "automaticDescription": "카탈로그에 재료가 추가될 때 AI가 하는 일입니다.",
         "automaticPlaceholder": "자동으로 실행되는 항목 없음",
+        "barcodeLookup": "Open Food Facts에서 바코드 찾기",
+        "barcodeLookupDescription": "바코드만 전송됩니다. 끄면 새 바코드마다 식품을 묻습니다.",
         "kinds": {
           "cleanUp": "새 재료 정리",
           "cleanUpDescription": "표기를 병합하고, 상위 항목과 기본 이름을 정하고, 음식이 아닌 것은 삭제",

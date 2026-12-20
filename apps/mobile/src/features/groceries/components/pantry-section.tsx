@@ -1,3 +1,4 @@
+import type { HeaderItem } from "@/lib/header-item";
 import type { TabScroll } from "@/lib/use-tab-scroll";
 import React from "react";
 import { Text, View } from "react-native";
@@ -6,8 +7,9 @@ import { IngredientIconSlots } from "@/components/ingredient-icon";
 import { SheetSearchField } from "@/components/sheet-search-field";
 import { TabListMarker } from "@/components/tab-list-marker";
 import { TabRootHeader } from "@/components/tab-root-header";
-import { homeIndicator } from "@/lib/home-indicator";
+import { useHomeIndicator } from "@/lib/home-indicator";
 import { tabListBottomInset } from "@/lib/tab-bar-placement";
+import { useWindowLayout } from "@/lib/window-layout";
 import { useIntl } from "react-intl";
 
 import { PANTRY_INGREDIENT_NAME_MAX_LENGTH } from "@norish/shared/contracts/zod";
@@ -18,9 +20,19 @@ import { PantryRowView, PantrySkeleton } from "./pantry-rows";
 
 /** The Groceries page's Pantry: the foods the household keeps, narrowed by its field, which only
  * filters; its title fills the bar, riding the list's scroll. The page keeps its `pantry` state. */
-export function PantrySection({ scroll, pantry }: { scroll: TabScroll; pantry: PantryScreen }) {
+export function PantrySection({
+  scroll,
+  pantry,
+  headerItems,
+}: {
+  scroll: TabScroll;
+  pantry: PantryScreen;
+  headerItems?: HeaderItem[];
+}) {
   const intl = useIntl();
   const { rows, actions, field, isRead, isUnavailable } = pantry;
+  const homeIndicator = useHomeIndicator();
+  const { barSide, endBleed } = useWindowLayout();
   const header = (
     <View>
       <ListSwitchSpace />
@@ -41,6 +53,7 @@ export function PantrySection({ scroll, pantry }: { scroll: TabScroll; pantry: P
     <IngredientIconSlots rows={rows}>
       <View className="bg-background flex-1" testID="pantry-screen">
         <TabRootHeader
+          items={headerItems}
           offset={scroll.offset}
           title={intl.formatMessage({ id: "groceries.page.pantry" })}
         />
@@ -63,6 +76,7 @@ export function PantrySection({ scroll, pantry }: { scroll: TabScroll; pantry: P
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             renderItem={({ item }) => <PantryRowView actions={actions} row={item} />}
+            style={barSide.margin(-endBleed)}
             testID="pantry-list"
             onScroll={scroll.onScroll}
           />

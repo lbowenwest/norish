@@ -8,10 +8,10 @@ type Props = { children?: ReactNode };
 
 const router = vi.hoisted(() => ({ back: vi.fn(), push: vi.fn(), canGoBack: () => true }));
 
+vi.mock("@/lib/window-layout", () => ({ useWindowSize: () => ({ width: 402, height: 800 }) }));
 vi.mock("react-native", () => ({
   ScrollView: ({ children }: Props) => <div>{children}</div>,
   View: ({ children }: Props) => <div>{children}</div>,
-  useWindowDimensions: () => ({ height: 800 }),
 }));
 vi.mock("expo-router", () => ({ useRouter: () => router, router }));
 vi.mock("react-intl", () => ({
@@ -56,10 +56,10 @@ describe("TimersSheetScreen", () => {
     act(() => stack.result.current());
 
     expect(router.push).toHaveBeenCalledTimes(1);
-    expect(router.push).toHaveBeenCalledWith({
-      pathname: expect.any(String),
-      params: { id: "r", step: "2" },
-    });
+    expect(router.push).toHaveBeenCalledWith(
+      { pathname: expect.any(String), params: { id: "r", step: "2" } },
+      { withAnchor: true }
+    );
     stack.unmount();
   });
 

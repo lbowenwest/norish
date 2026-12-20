@@ -1,3 +1,4 @@
+import type { ViewStyle } from "react-native";
 import React from "react";
 import { Text, View } from "react-native";
 import { SharedFromMark } from "@/components/household-mark";
@@ -11,14 +12,21 @@ import { CookbookCover } from "./cookbook-cover";
 
 /** A cookbook page's top: its cover under the transparent header, then its title over its recipe
  * count, under the household it is shared from, as a recipe's page names it. */
-export function CookbookHero({ cookbook }: { cookbook: CookbookSummaryDTO }) {
+export function CookbookHero({
+  cookbook,
+  bleed,
+}: {
+  cookbook: CookbookSummaryDTO;
+  /** The margin that runs the cover on under the side bar. */
+  bleed?: ViewStyle;
+}) {
   const intl = useIntl();
   const { sharedFrom } = useRights().of(cookbook);
   const hasPhotos = cookbook.image !== null || cookbook.coverImages.length > 0;
 
   return (
     <View testID="cookbook-hero">
-      <View className="h-[300px]">
+      <View className="h-[300px]" style={bleed}>
         <CookbookCover
           className={`h-[300px] w-full ${hasPhotos ? "" : "pb-10"}`}
           cookbook={cookbook}
@@ -51,10 +59,10 @@ export function CookbookHero({ cookbook }: { cookbook: CookbookSummaryDTO }) {
 }
 
 /** The hero's shell while the cookbook loads: the cover's ground, the title and the count as bars. */
-export function CookbookHeroSkeleton() {
+export function CookbookHeroSkeleton({ bleed }: { bleed?: ViewStyle }) {
   return (
     <View testID="cookbook-hero-skeleton">
-      <Skeleton className="h-[300px] w-full rounded-none" />
+      <Skeleton className="h-[300px] rounded-none" style={bleed} />
       <View className="-mt-[46px] items-center gap-2 px-5">
         <Skeleton className="h-[38px] w-60 rounded-lg" />
         <Skeleton className="h-[18px] w-20 rounded-md" />

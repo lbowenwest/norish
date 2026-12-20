@@ -25,7 +25,6 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("expo-haptics", () => ({}));
 vi.mock("react-intl", () => ({ useIntl: () => ({ formatMessage: () => "Timer complete!" }) }));
 vi.mock("@norish/shared-react/config", () => ({
@@ -40,8 +39,6 @@ vi.mock("expo-linking", () => ({
 vi.mock("expo-notifications", () => ({
   SchedulableTriggerInputTypes: { DATE: "date" },
   setNotificationHandler: vi.fn(),
-  getLastNotificationResponse: () => null,
-  addNotificationResponseReceivedListener: () => ({ remove: () => {} }),
   clearLastNotificationResponse: () => {},
   getAllScheduledNotificationsAsync: async () =>
     [...native.pending].map((identifier) => ({ identifier })),
@@ -65,6 +62,7 @@ describe("useRecipeTimers' notifications", () => {
   afterEach(cleanup);
 
   it("schedules a running timer's notification when the app returns after a grant in Settings", async () => {
+    native.pending.add("pantry-expiry:h@1");
     renderHook(() => useRecipeTimers());
     act(() => {
       useTimerStore
@@ -80,6 +78,7 @@ describe("useRecipeTimers' notifications", () => {
     act(() => native.appState.forEach((listener) => listener("active")));
 
     await waitFor(() => expect(native.schedule).toHaveBeenCalledTimes(1));
+    expect(native.pending.has("pantry-expiry:h@1")).toBe(true);
   });
 
   it("leaves nothing scheduled when the session ends during a sync", async () => {

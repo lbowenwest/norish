@@ -14,10 +14,15 @@ const state = vi.hoisted(() => ({
   pantrySelected: 0,
 }));
 
+vi.mock("@/lib/window-layout", () => ({ useWindowSize: () => ({ width: 402, height: 874 }) }));
+vi.mock("@/components/side-bar-items", () => ({
+  PageActionBarItem: () => null,
+  useTimerBarItems: () => [],
+}));
 vi.mock("react-native", () => ({
   Text: () => null,
-  View: () => null,
-  useWindowDimensions: () => ({ width: 402, height: 874 }),
+  View: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Pressable: () => null,
 }));
 vi.mock("react-intl", () => ({
   useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id, locale: "en" }),
@@ -49,9 +54,12 @@ vi.mock("@/components/sheet", async () => {
     ),
   };
 });
-vi.mock("../components/grocery-line-row", () => ({
-  GroceryLineRow: () => null,
-  GroceryLineRowSkeleton: () => null,
+vi.mock("@/components/amount-name", () => ({ amountNameLabel: () => "", AmountName: () => null }));
+vi.mock("@/components/tick", () => ({ Tick: () => null }));
+vi.mock("@/components/icon-button", () => ({ IconButton: () => <span>keep</span> }));
+vi.mock("@/components/slice-row", () => ({ SliceHairline: () => null }));
+vi.mock("@/components/on-the-list-chip", () => ({
+  OnTheListChip: ({ testID }: { testID: string }) => <span data-testid={testID} />,
 }));
 vi.mock("../components/grocery-lines-section", () => ({
   GroceryLinesSection: ({
@@ -73,6 +81,9 @@ vi.mock("../components/grocery-lines-section", () => ({
   GroceryLinesSectionSkeleton: () => null,
 }));
 vi.mock("@norish/shared-react/calendar", () => ({ plannedServings: () => 2 }));
+vi.mock("@/hooks/use-pantry-stock-text", () => ({
+  usePantryStockText: () => ({ spoken: () => "" }),
+}));
 vi.mock("@norish/shared-react/groceries", () => ({
   useGroceriesPantryAndCatalogueSubscriptions: () => {},
   useGroceryLines: () => ({
@@ -85,8 +96,9 @@ vi.mock("@norish/shared-react/groceries", () => ({
     controls: {
       toggleSection: state.toggleSection,
       canKeep: () => false,
+      stockOf: () => [],
       isSelected: () => false,
-      isOnTheList: () => false,
+      isOnTheList: (item: { id: string }) => item.id === "a",
       keep: vi.fn(),
       toggle: vi.fn(),
     },
@@ -116,6 +128,12 @@ describe("Add to groceries", () => {
     state.inPantry = [{ id: "p" }];
     state.selected = 1;
     state.pantrySelected = 0;
+  });
+
+  it("marks a kept food already in groceries even in the section to buy", () => {
+    render(<AddToGroceriesScreen />);
+    expect(screen.getByTestId("grocery-line-a-on-the-list")).toBeTruthy();
+    expect(screen.queryByText("keep")).toBeNull();
   });
 
   it("selects all per section, each acting on its own lines", () => {

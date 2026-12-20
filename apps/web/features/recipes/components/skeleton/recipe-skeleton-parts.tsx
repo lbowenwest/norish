@@ -1,35 +1,54 @@
 "use client";
 
 import { ActionButton } from "@/components/shared/action-button";
+import {
+  IngredientControls,
+  IngredientsCard,
+  StepsCard,
+} from "@/features/recipes/components/read-only/section-frame";
 import { FireIcon } from "@heroicons/react/20/solid";
-import { Button, Card, Skeleton } from "@heroui/react";
+import { AdjustmentsHorizontalIcon } from "@heroicons/react/24/outline";
+import { Button, Skeleton } from "@heroui/react";
 import { useTranslations } from "next-intl";
 
+import type { RecipeSection, RecipeTab } from "@norish/shared-react/recipes";
+import type { DeviceKind } from "@norish/shared/contracts/zod/device-preferences";
 import { useHiddenItemVisibility } from "@norish/shared-react/reader";
-import StarRating from "@norish/ui/star-rating";
 
 // Pieces both recipe skeletons draw. Controls are real but inert: nothing behind them has loaded.
 
-/** Which optional parts a recipe skeleton draws. */
+/** Which parts a recipe skeleton draws. */
 export type RecipeSkeletonParts = {
-  showRatings: boolean;
-  showNutrition: boolean;
+  tabs: RecipeTab[];
   showFavorites: boolean;
   /** The app's own page: its back link, actions, cook and add-to-groceries buttons. */
   inApp: boolean;
 };
 
-/** Ingredient rows as the list draws them: the tick, the icon and the line. */
+function OptionsPlaceholder() {
+  return (
+    <span className="bg-surface-secondary text-muted flex size-8 items-center justify-center rounded-xl">
+      <AdjustmentsHorizontalIcon className="size-4" />
+    </span>
+  );
+}
+
+/** Ingredient rows as the list draws them: the tick, the icon, the amount, the unit and the name. */
 export function IngredientRowsSkeleton() {
   const { showIngredientIcons } = useHiddenItemVisibility();
 
   return (
     <div>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 py-3">
+        <div
+          key={i}
+          className="border-border flex items-center gap-3 border-t py-2.5 first:border-t-0"
+        >
           <Skeleton className="size-5 shrink-0 rounded-full" />
           {showIngredientIcons && <Skeleton className="size-6 shrink-0 rounded-full md:size-8" />}
-          <Skeleton className="h-4 w-2/3 rounded-md" />
+          <Skeleton className="h-4 w-6 shrink-0 rounded-md" />
+          <Skeleton className="h-4 w-8 shrink-0 rounded-md" />
+          <Skeleton className="h-4 w-1/2 rounded-md" />
         </div>
       ))}
     </div>
@@ -62,40 +81,66 @@ export function AddToGroceriesPlaceholder() {
   );
 }
 
-export function NutritionCardSkeleton() {
-  const t = useTranslations("recipes.nutrition");
-
+/** The calories, the bar and its labels while they load; the page's card draws it mid-estimate. */
+export function NutritionValuesSkeleton() {
   return (
-    <Card className="rounded-2xl" data-skeleton-part="nutrition">
-      <Card.Content className="p-5">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{t("title")}</h2>
-          <Skeleton className="h-8 w-24 rounded-full" />
-        </div>
-        <div className="flex items-center gap-5">
-          <Skeleton className="size-32 shrink-0 rounded-full" />
-          <div className="flex-1 space-y-3">
-            {Array.from({ length: 4 }, (_, i) => (
-              <div key={i} className="flex items-center justify-between">
-                <Skeleton className="h-4 w-16 rounded-md" />
-                <Skeleton className="h-4 w-12 rounded-md" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </Card.Content>
-    </Card>
+    <>
+      <Skeleton className="h-12 w-32 rounded-lg" />
+      <Skeleton className="h-2 w-full rounded-full" />
+      <Skeleton className="h-4 w-2/3 rounded-md" />
+    </>
   );
 }
 
-/** The rating prompt and its stars, as the page draws them while the rating loads. */
-export function RatingPlaceholder({ className }: { className: string }) {
-  const t = useTranslations("recipes.detail");
+/** The default tab's sections; the other tabs show nothing until they are picked. */
+export function SkeletonSection({
+  name,
+  kind,
+  inApp,
+}: {
+  name: RecipeSection;
+  kind: DeviceKind;
+  inApp: boolean;
+}) {
+  const desktop = kind === "desktop";
 
-  return (
-    <div className={className} data-skeleton-part="rating">
-      <p className="text-muted font-medium">{t("ratingPrompt")}</p>
-      <StarRating isLoading value={null} onChange={() => {}} />
-    </div>
-  );
+  switch (name) {
+    case "ingredients":
+      return (
+        <IngredientsCard
+          controls={
+            <IngredientControls
+              amounts={<Skeleton className="size-8 rounded-full" />}
+              kind={kind}
+              options={<OptionsPlaceholder />}
+              servings={<Skeleton className={`h-8 rounded-full ${desktop ? "w-24" : "w-28"}`} />}
+              system={<Skeleton className="h-8 w-14 rounded-full" />}
+            />
+          }
+          footer={inApp ? <AddToGroceriesPlaceholder /> : null}
+          kind={kind}
+        >
+          <IngredientRowsSkeleton />
+        </IngredientsCard>
+      );
+    case "steps":
+      return (
+        <StepsCard>
+          <div className="divide-border divide-y">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="space-y-3 py-3.5 first:pt-0 last:pb-0">
+                <Skeleton className="h-4 w-full rounded-md" />
+                <Skeleton className="h-4 w-3/4 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </StepsCard>
+      );
+    case "notes":
+    case "nutrition":
+    case "classification":
+    case "origin":
+    case "credits":
+      return null;
+  }
 }

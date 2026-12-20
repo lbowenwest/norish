@@ -1,0 +1,206 @@
+name: Fork release
+
+# This fork's releases. Upstream's release workflows publish to upstream's Docker
+# Hub and are disabled on the fork (FORK.md). A manual run on main gates on the
+# same checks, tags v<version>-<suffix>.N, publishes the image to GHCR, builds the
+# Android APK, and creates a GitHub Release carrying both. iOS goes to TestFlight
+# through EAS once IOS_RELEASES is set. For a build to try out without releasing
+# it, use test-build.yml.
+on:
+  workflow_dispatch:
+    inputs:
+      mobile:
+        description: Build the mobile apps (the APK, and iOS when IOS_RELEASES is set).
+        type: boolean
+        default: true
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  # Publishes the image and its layer cache to GHCR under GITHUB_TOKEN.
+  packages: write
+
+env:
+  # For iOS. eas-cli evaluates app.config.js, so it runs after the mobile
+  # workspace install.
+  EAS_CLI: eas-cli@28.2.0
+
+jobs:
+  # A release moves `latest`, so it comes only from main. Checked before the
+  # half-hour quality run rather than after it.
+  main-only:
+    name: Release from main
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases run from main, not $GITHUB_REF."
+            exit 1
+          fi
+
+  quality:
+    name: Quality
+    needs: main-only
+    uses: ./.github/workflows/_node-ci.yml
+    secrets: inherit
+
+  tag:
+    name: Tag release
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      image: ${{ steps.tag.outputs.image }}
+      image-tag: ${{ steps.tag.outputs.image-tag }}
+      cache-image: ${{ steps.tag.outputs.cache-image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # The suffix keeps the fork's version names apart from upstream's
+      # v<version> and v<version>-rc.N. The fork doesn't carry upstream's tags
+      # (FORK.md), but a release is still named for the upstream one it builds on.
+      - name: Compute and push tag
+        id: tag
+        env:
+          SUFFIX: tl
+        run: |
+          set -euo pipefail
+          VERSION=$(jq -r .version package.json)
+          git fetch --tags --force
+          # A re-run on the same commit keeps its number.
+          TAG=$(git tag --points-at HEAD --list "v$VERSION-$SUFFIX.*" --sort=-v:refname | head -n1)
+          if [ -z "$TAG" ]; then
+            LAST=$(git tag --list "v$VERSION-$SUFFIX.*" --sort=-v:refname | head -n1)
+            TAG="v$VERSION-$SUFFIX.$(( ${LAST##*.} + 1 ))"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+          # Registry names must be lowercase; owner logins need not be.
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "tag=$TAG"
+            echo "image-tag=${TAG#v}"
+            echo "image=ghcr.io/$OWNER/norish"
+            echo "cache-image=ghcr.io/$OWNER/norish-buildcache"
+          } >> "$GITHUB_OUTPUT"
+
+  docker:
+    name: Docker image
+    needs: tag
+    uses: ./.github/workflows/_docker-build.yml
+    secrets: inherit
+    with:
+      push: true
+      primary-image: ${{ needs.tag.outputs.image }}
+      cache-image: ${{ needs.tag.outputs.cache-image }}
+      tags: |
+        ${{ needs.tag.outputs.image-tag }}
+        latest
+
+  android:
+    name: Android APK
+    needs: tag
+    if: ${{ inputs.mobile }}
+    uses: ./.github/workflows/_android-apk.yml
+    secrets: inherit
+    with:
+      apk-name: norish-${{ needs.tag.outputs.image-tag }}.apk
+      artifact-name: android-apk
+
+  # Starts the build and returns; EAS submits to TestFlight when the build
+  # finishes, and that progress shows on expo.dev rather than here. Waits for
+  # the image and the APK, the release's own gates, so a release that fails
+  # sends no build to testers. The `fork` submit profile holds the fork's App
+  # Store Connect app ID (FORK.md); `production` is upstream's.
+  ios:
+    name: iOS to TestFlight
+    needs: [tag, docker, android]
+    if: ${{ inputs.mobile && vars.IOS_RELEASES == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Require EXPO_TOKEN
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Set the EXPO_TOKEN secret (FORK.md, Expo), or unset IOS_RELEASES."
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup toolchain and install dependencies
+        uses: ./tooling/github/setup
+        with:
+          install-filter: "@norish/mobile..."
+
+      # eas-cli reads the submit profile only after the build, so without this
+      # a missing app ID costs a whole iOS build before it fails.
+      - name: Require the fork's App Store Connect app ID
+        run: |
+          if ! jq -e '.submit.fork.ios.ascAppId' apps/mobile/eas.json >/dev/null; then
+            echo "::error::Set submit.fork.ios.ascAppId in apps/mobile/eas.json (FORK.md, Apple step 2)."
+            exit 1
+          fi
+
+      - name: Build on EAS and submit
+        working-directory: apps/mobile
+        run: |
+          npx --yes "$EAS_CLI" build --platform ios --profile production \
+            --non-interactive --no-wait --auto-submit-with-profile fork
+
+  # Publishes only once everything it carries exists: the image always, the APK
+  # when the mobile builds ran.
+  release:
+    name: GitHub Release
+    needs: [tag, docker, android]
+    if: >-
+      ${{ !cancelled() && needs.docker.result == 'success' &&
+      (needs.android.result == 'success' || needs.android.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download APK
+        if: ${{ needs.android.result == 'success' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: android-apk
+          path: assets
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          IMAGE: ${{ needs.tag.outputs.image }}
+          IMAGE_TAG: ${{ needs.tag.outputs.image-tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          notes=$(cat <<EOF
+          Docker image: \`$IMAGE:$IMAGE_TAG\` (also \`$IMAGE:latest\`).
+
+          Android: install the APK below, or track this repository's releases in Obtainium.
+          EOF
+          )
+          # A second run on the same commit reuses the tag, and so the release:
+          # it adds or replaces the APK, e.g. after an image-only first run.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            apks=(assets/*.apk)
+            if [ ${#apks[@]} -gt 0 ]; then
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${apks[@]}"
+            fi
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Norish $IMAGE_TAG" \
+              --notes "$notes" --generate-notes assets/*.apk
+          fi

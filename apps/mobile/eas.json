@@ -1,6 +1,7 @@
 {
   "cli": {
     "appVersionSource": "remote",
+    "requireCommit": true,
     "promptToConfigurePushNotifications": false
   },
   "build": {
@@ -16,6 +17,7 @@
       "ios": {
         "ascAppId": "6842060217"
       }
-    }
+    },
+    "fork": {}
   }
 }

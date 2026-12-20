@@ -1,6 +1,14 @@
 "use client";
 
-import React, { createContext, ReactNode, use, useCallback, useState } from "react";
+import React, {
+  createContext,
+  ReactNode,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ComboBoxPopover } from "@/components/shared/combo-box";
 import { useIsMobile } from "@/hooks/use-is-mobile";
 import { CloseButton } from "@heroui/react";
@@ -14,6 +22,8 @@ interface PanelProps {
   panelClassName?: string;
   backdropVariant?: "opaque" | "transparent";
   title?: string;
+  /** Before the title, outside it: a second view's Back button. */
+  titleStart?: ReactNode;
   /** Beside the title, outside it: a status chip, say. The dialog's name stays the title. */
   titleAddon?: ReactNode;
   children: ReactNode;
@@ -136,6 +146,15 @@ function PanelFooter({ children, className }: PanelSectionProps) {
   );
 }
 
+/** Focuses something on the page that holds no focus of its own, so Tab goes on from there. */
+function focusPlace(place: HTMLElement) {
+  if (!place.hasAttribute("tabindex")) {
+    place.tabIndex = -1;
+    place.addEventListener("blur", () => place.removeAttribute("tabindex"), { once: true });
+  }
+  place.focus({ preventScroll: true });
+}
+
 type PanelComponent = React.FC<PanelProps> & {
   Body: typeof PanelBody;
   Footer: typeof PanelFooter;
@@ -151,6 +170,7 @@ const PanelRoot: React.FC<PanelProps> = ({
   panelClassName = "",
   backdropVariant = "opaque",
   title = "",
+  titleStart,
   titleAddon,
   nested = false,
   children,
@@ -170,6 +190,26 @@ const PanelRoot: React.FC<PanelProps> = ({
     },
     [isControlled, onOpenChange]
   );
+
+  // What had the focus as the panel opened, read before its content can take it, and the card or
+  // row it is on, which can outlive it.
+  const openerRef = useRef<{ opener: Element | null; item: HTMLElement | null }>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+
+    openerRef.current = { opener, item: opener?.closest("li") ?? null };
+  }, [open]);
+
+  // A closing panel stays mounted as it animates out, so it gives up the focus: Enter is not its.
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+
+    if (!open && focused instanceof HTMLElement && contentElement?.contains(focused)) {
+      focused.blur();
+    }
+  }, [open, contentElement]);
 
   const close = useCallback(() => setOpen(false), [setOpen]);
   const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
@@ -210,6 +250,27 @@ const PanelRoot: React.FC<PanelProps> = ({
                 "fixed inset-x-0 bottom-0 z-[1001] flex flex-col outline-none",
                 contentClasses
               )}
+              // Vaul focuses nothing, which leaves Tab on the page behind. Focus goes back to the
+              // opener, or where it was, unless another panel has taken it since.
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (document.activeElement !== document.body) return;
+                const { opener, item } = openerRef.current ?? {};
+
+                if (opener?.isConnected) {
+                  if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+
+                  return;
+                }
+                const place = item?.isConnected ? item : document.querySelector("main");
+
+                if (place) focusPlace(place);
+              }}
+              onOpenAutoFocus={({ currentTarget }) => {
+                if (currentTarget instanceof HTMLElement) {
+                  currentTarget.focus({ preventScroll: true });
+                }
+              }}
             >
               <div
                 className={twMerge(
@@ -232,6 +293,7 @@ const PanelRoot: React.FC<PanelProps> = ({
 
                 <header className="flex shrink-0 flex-col gap-1 px-5 pb-2" data-slot="panel-header">
                   <div className="flex min-w-0 flex-wrap items-center gap-2 pr-8">
+                    {titleStart}
                     <Drawer.Title
                       className={title ? "text-lg font-semibold" : "sr-only"}
                       data-slot="panel-heading"

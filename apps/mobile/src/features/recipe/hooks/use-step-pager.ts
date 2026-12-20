@@ -10,7 +10,11 @@ import {
   clampToReach,
   DRAG_DISTANCE,
   onStep,
+  PEEK_MAX_HEIGHT,
+  PEEK_SLOT,
   settleTarget,
+  SHORT_PEEK_MAX_HEIGHT,
+  SHORT_PEEK_SLOT,
   springStart,
   stepReach,
 } from "../utils/cook-pager";
@@ -21,7 +25,15 @@ export type StepPager = {
   height: SharedValue<number>;
   scrollAt: SharedValue<number>;
   scrollMax: SharedValue<number>;
+  /** The share of the peek slots the current step leaves them; see `stepRoom`. */
+  room: SharedValue<number>;
   pan: PanGesture;
+  /** The peek slots' heights, and the most a peek lays out. */
+  topSlot: number;
+  bottomSlot: number;
+  /** The first step's top slot: none where steps are top-aligned, as no step comes before it. */
+  firstTop: number;
+  peekMaxHeight: number;
 };
 
 /** The column's `position`, fractional mid-page: a drag moves it, a release or step change springs
@@ -30,19 +42,29 @@ export function useStepPager({
   count,
   current,
   reduceMotion,
+  peeks = { short: false, below: true },
+  topAligned = false,
   onStepChange,
 }: {
   count: number;
   current: number;
   reduceMotion: boolean;
+  /** Short peek slots, and whether the next step peeks below. */
+  peeks?: { short: boolean; below: boolean };
+  topAligned?: boolean;
   onStepChange: (step: number) => void;
 }): StepPager {
+  const topSlot = peeks.short ? SHORT_PEEK_SLOT : PEEK_SLOT;
+  const bottomSlot = peeks.below ? topSlot : 0;
+  const firstTop = topAligned ? 0 : topSlot;
+  const peekMaxHeight = peeks.short ? SHORT_PEEK_MAX_HEIGHT : PEEK_MAX_HEIGHT;
   const position = useSharedValue(current);
   // The step the last spring ran to, so a release's own step change doesn't restart it.
   const goal = useSharedValue(current);
   const height = useSharedValue(0);
   const scrollAt = useSharedValue(0);
   const scrollMax = useSharedValue(0);
+  const room = useSharedValue(1);
   const dragStart = useSharedValue(0);
   // Where the drag has taken the column; `position` follows it unless `reduceMotion`.
   const dragged = useSharedValue(0);
@@ -71,7 +93,12 @@ export function useStepPager({
       dragged.set(position.get());
       const startY = event.y - event.translationY;
 
-      pagingFrom.set(onStep(startY, height.get()) ? null : event.translationY);
+      const share = room.get();
+      const top = current === 0 ? firstTop : topSlot;
+
+      pagingFrom.set(
+        onStep(startY, height.get(), top * share, bottomSlot * share) ? null : event.translationY
+      );
     },
     onUpdate: (event) => {
       "worklet";
@@ -102,5 +129,16 @@ export function useStepPager({
     },
   });
 
-  return { position, height, scrollAt, scrollMax, pan };
+  return {
+    position,
+    height,
+    scrollAt,
+    scrollMax,
+    room,
+    pan,
+    topSlot,
+    bottomSlot,
+    firstTop,
+    peekMaxHeight,
+  };
 }

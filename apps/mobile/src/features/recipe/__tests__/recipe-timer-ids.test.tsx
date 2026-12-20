@@ -6,8 +6,27 @@ import { describe, expect, it, vi } from "vitest";
 
 import { recipeTimerId } from "@norish/shared-react/recipes/timers";
 
-const host = ({ testID, children }: { testID?: string; children?: ReactNode }) => (
-  <div data-testid={testID}>{children}</div>
+const host = ({
+  testID,
+  children,
+  accessibilityElementsHidden,
+  accessibilityLabel,
+  style,
+}: {
+  testID?: string;
+  children?: ReactNode;
+  accessibilityElementsHidden?: boolean;
+  accessibilityLabel?: string;
+  style?: { writingDirection?: string };
+}) => (
+  <div
+    aria-hidden={accessibilityElementsHidden}
+    aria-label={accessibilityLabel}
+    data-testid={testID}
+    data-writing-direction={style?.writingDirection}
+  >
+    {children}
+  </div>
 );
 const STEPS = [
   "# Sauce",
@@ -18,7 +37,14 @@ const STEPS = [
 ].map((step, order) => ({ step, systemUsed: "metric", order, images: [] }));
 const RECIPE = { id: "recipe-1", name: "Stew", systemUsed: "metric", steps: STEPS };
 
+const layout = vi.hoisted(() => ({ isRTL: false }));
+
+vi.mock("react-native-safe-area-context", () => ({}));
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() => [402, 874, 0])
+);
 vi.mock("react-native", () => ({
+  I18nManager: layout,
   View: host,
   Text: host,
   Pressable: host,
@@ -30,9 +56,14 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-reanimated", () => import("../../../../__tests__/mocks/reanimated"));
 vi.mock("react-native-gesture-handler", () => ({
   GestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  InterceptingGestureDetector: ({ children }: { children: React.ReactNode }) => children,
+  VirtualGestureDetector: ({ children }: { children: React.ReactNode }) => children,
   Pressable: host,
   useNativeGesture: () => ({}),
   usePanGesture: () => ({}),
+}));
+vi.mock("@/components/tab-list-marker", () => ({
+  PlainEdgesMarker: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("react-native-worklets", () => ({ scheduleOnRN: () => {}, scheduleOnUI: () => {} }));
 vi.mock("@expo/vector-icons/Ionicons", () => ({ default: () => null }));
@@ -50,7 +81,8 @@ vi.mock("@norish/shared-react/recipes", async (importOriginal) => ({
   useAmountDisplayPreference: () => ({ mode: "decimal" }),
   useUnitFormatter: () => ({ formatUnitOnly: () => "" }),
 }));
-vi.mock("../components/tint", () => ({ SectionCard: host, useTint: () => null }));
+vi.mock("../components/section-card", () => ({ SectionCard: host }));
+vi.mock("../components/tint", () => ({ useTint: () => null }));
 vi.mock("@/components/ingredient-icon", () => ({
   IngredientIcon: () => null,
   IngredientIconSlots: ({ children }: { children: React.ReactNode }) => children,
@@ -96,5 +128,24 @@ describe("Recipe Timer ids on mobile", () => {
 
     expect(page).toEqual(["recipe-1-s0-0", "recipe-1-s1-0", "recipe-1-s2-0"]);
     expect(cook).toEqual(page);
+  });
+
+  it("exposes each step number once to accessibility", () => {
+    render(<StepsSection />);
+    const shown = screen.getAllByText("1.").filter((node) => !node.closest("[aria-hidden=true]"));
+
+    expect(shown).toHaveLength(1);
+  });
+
+  it("writes a step in the layout's direction, whatever the step's language", () => {
+    for (const isRTL of [false, true]) {
+      layout.isRTL = isRTL;
+      render(<StepsSection />);
+      const run = screen.getAllByTestId("timer")[0]!.parentElement;
+
+      expect(run?.dataset.writingDirection).toBe(isRTL ? "rtl" : "ltr");
+      cleanup();
+    }
+    layout.isRTL = false;
   });
 });

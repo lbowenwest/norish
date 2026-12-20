@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 
+import type { Db } from "@norish/db/drizzle";
 import type {
   CookbookSummaryDTO,
   FilterMode,
@@ -30,7 +31,7 @@ import type {
 } from "@norish/shared/contracts";
 import type { IngredientSearch } from "@norish/shared/lib/ingredient-search";
 import type { LineReadings } from "@norish/shared/lib/line-foods";
-import { db } from "@norish/db/drizzle";
+import { db, withSnapshot } from "@norish/db/drizzle";
 import { BUILT_IN_CATEGORIES } from "@norish/shared/lib/categories";
 import { entryFold } from "@norish/shared/lib/fold-name";
 import { parseIngredientSearch } from "@norish/shared/lib/ingredient-search";
@@ -52,9 +53,9 @@ import {
 } from "../schema";
 import { cookbookTitleMatch, listCookbooksByIds } from "./cookbooks";
 import { inCatalogue, inScope } from "./household-scope";
-import { findLocaleNames } from "./ingredient-aliases";
 import { matchingSearch, nameStartsWith } from "./ingredient-catalogue";
 import { kindWalkSql, lineNamesKindSql } from "./ingredient-kinds";
+import { findLocaleNames } from "./ingredient-locale-names";
 import { recipeCarriesFoldsSql } from "./list-entries";
 import { pantryCoverageSql } from "./pantry-coverage";
 import { recipeIngredientMatches, recipeSearchMatches } from "./recipe-matches";
@@ -62,6 +63,7 @@ import { PRIMARY_IMAGE_SQL } from "./recipe-primary-image";
 import {
   buildPolicyCondition,
   listDashboardRecipesByIds,
+  pantryFactsOf,
   ratedAtLeastSql,
   recipeSearchSql,
   withSharers,
@@ -86,8 +88,9 @@ export type LibraryListParams = {
   maxCookingTime?: number;
   categories?: RecipeCategory[];
   favoritesOnly?: boolean;
-  pantryOnly?: boolean;
-  /** With `pantryOnly`, the lines read through the reader's catalogue (`lineReadingsOf`). */
+  /** The reader's day, for only the recipes with something at home. */
+  pantryToday?: string;
+  /** With `pantryToday`, the lines read through the reader's catalogue (`lineReadingsOf`). */
   lineReadings?: LineReadings;
   type?: LibraryTypeFilter;
   /** An explicit sort orders a search too; only `none` still ranks. */
@@ -126,14 +129,21 @@ type LibraryFields = {
   createdAt: SQL.Aliased<string>;
   pinned: SQL.Aliased<number>;
   rank: SQL.Aliased<number>;
+  pantryScore: SQL.Aliased<number>;
   pantryCoverage: SQL.Aliased<number | null>;
 };
 
-function libraryBranch(fields: LibraryFields, table: PgTable, conditions: SQL[]) {
-  return qb
-    .select(fields)
-    .from(table)
-    .where(and(...conditions));
+function libraryBranch(
+  fields: LibraryFields,
+  table: PgTable,
+  conditions: SQL[],
+  coverage?: ReturnType<typeof pantryCoverageSql>["coverage"]
+) {
+  const branch = qb.select(fields).from(table).$dynamic();
+
+  if (coverage) branch.crossJoinLateral(coverage);
+
+  return branch.where(and(...conditions));
 }
 
 type LibraryBranch = ReturnType<typeof libraryBranch>;
@@ -147,7 +157,7 @@ function hasRecipeOnlyFilter(params: LibraryListParams): boolean {
     (params.tags?.length ?? 0) > 0 ||
     (params.ingredientIds?.length ?? 0) > 0 ||
     params.favoritesOnly === true ||
-    params.pantryOnly === true
+    params.pantryToday !== undefined
   );
 }
 
@@ -187,7 +197,7 @@ export async function listLibrary(
     maxCookingTime,
     categories,
     favoritesOnly,
-    pantryOnly,
+    pantryToday,
     type = "all",
     from,
     sortBeatsRank = false,
@@ -209,9 +219,8 @@ export async function listLibrary(
   }
 
   const branches: LibraryBranch[] = [];
-  // Recipes with something at home, most complete first (#679).
-  const pantryCoverage = pantryOnly
-    ? pantryCoverageSql(ctx.householdId, params.lineReadings)
+  const pantryCoverage = pantryToday
+    ? pantryCoverageSql(ctx.householdId, pantryToday, params.lineReadings)
     : undefined;
 
   if (includeRecipes) {
@@ -297,12 +306,14 @@ export async function listLibrary(
           createdAt: sql<string>`${recipes.createdAt}`.as("created_at"),
           pinned: sql<number>`0`.as("pinned"),
           rank: sql<number>`${searchSql ? searchSql.rank : sql`0::real`}`.as("rank"),
-          pantryCoverage: sql<number | null>`${pantryCoverage ?? sql`NULL::real`}`.as(
-            "pantry_coverage"
-          ),
+          pantryScore: sql<number>`${pantryCoverage?.coverage.score ?? sql`0`}`.as("pantry_score"),
+          pantryCoverage: sql<
+            number | null
+          >`${pantryCoverage?.coverage.share ?? sql`NULL::real`}`.as("pantry_coverage"),
         },
         recipes,
-        conditions
+        conditions,
+        pantryCoverage?.coverage
       )
     );
   }
@@ -324,6 +335,7 @@ export async function listLibrary(
           createdAt: sql<string>`${cookbooks.createdAt}`.as("created_at"),
           pinned: sql<number>`${search ? sql`1` : sql`0`}`.as("pinned"),
           rank: sql<number>`0::real`.as("rank"),
+          pantryScore: sql<number>`0`.as("pantry_score"),
           pantryCoverage: sql<number | null>`NULL::real`.as("pantry_coverage"),
         },
         cookbooks,
@@ -341,21 +353,45 @@ export async function listLibrary(
   const relevanceFirst = Boolean(search) && !(sortBeatsRank && sortMode !== "none");
   const where = pantryCoverage ? gt(library.pantryCoverage, 0) : undefined;
 
-  const [page, [totalRow]] = await Promise.all([
-    db
-      .with(library)
-      .select({ kind: library.kind, id: library.id, pantryCoverage: library.pantryCoverage })
+  const sourceIn = (tx: Db) =>
+    pantryCoverage ? tx.with(pantryCoverage.scores, library) : tx.with(library);
+  const readPage = async (tx: Db) =>
+    await sourceIn(tx)
+      .select({
+        kind: library.kind,
+        id: library.id,
+        pantryCoverage: library.pantryCoverage,
+        pantryScore: library.pantryScore,
+      })
       .from(library)
       .where(where)
       .orderBy(
-        ...(pantryCoverage ? [desc(library.pantryCoverage)] : []),
+        ...(pantryCoverage ? [desc(library.pantryScore), desc(library.pantryCoverage)] : []),
         ...(relevanceFirst ? [desc(library.pinned), desc(library.rank)] : []),
         baseOrder,
         asc(library.id)
       )
       .limit(limit)
-      .offset(offset),
-    db.with(library).select({ total: count() }).from(library).where(where),
+      .offset(offset);
+  const [{ page, facts }, [totalRow]] = await Promise.all([
+    pantryCoverage
+      ? withSnapshot(async (tx) => {
+          const page = await readPage(tx);
+          const ranked = page.map((row) => ({
+            id: row.id,
+            share: row.pantryCoverage,
+            score: row.pantryScore,
+          }));
+          const reader = {
+            householdId: ctx.householdId,
+            today: pantryCoverage.today,
+            readings: params.lineReadings,
+          };
+
+          return { page, facts: await pantryFactsOf(ranked, reader, tx) };
+        })
+      : readPage(db).then((page) => ({ page, facts: undefined })),
+    sourceIn(db).select({ total: count() }).from(library).where(where),
   ]);
   const total = totalRow?.total ?? 0;
 
@@ -388,10 +424,7 @@ export async function listLibrary(
       return [
         {
           kind: "recipe" as const,
-          recipe:
-            row.pantryCoverage === null
-              ? recipe
-              : { ...recipe, pantryCoverage: row.pantryCoverage },
+          recipe: { ...recipe, ...facts?.get(row.id) },
           ...(match ? { match } : {}),
         },
       ];

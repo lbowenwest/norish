@@ -9,6 +9,8 @@
  * disagree.
  */
 
+import { EXTRA_NUTRIENT_UNITS } from "@norish/shared/contracts/nutrients";
+
 export type MacroKey = "fat" | "carbs" | "protein";
 
 export type MacroCalorieShare = {
@@ -41,6 +43,15 @@ export const ADULT_REFERENCE_INTAKE = {
 
 export type ReferenceIntakeNutrient = keyof typeof ADULT_REFERENCE_INTAKE;
 
+/** Each reference intake's unit, for "of 2,000 kcal". */
+export const REFERENCE_INTAKE_UNITS: Record<ReferenceIntakeNutrient, string> = {
+  calories: "kcal",
+  fat: "g",
+  carbs: "g",
+  protein: "g",
+  ...EXTRA_NUTRIENT_UNITS,
+};
+
 /** An amount in the nutrient's own unit as a whole percentage of its reference intake. */
 export function percentOfReferenceIntake(nutrient: ReferenceIntakeNutrient, amount: number) {
   return Math.round((amount / ADULT_REFERENCE_INTAKE[nutrient]) * 100);
@@ -49,12 +60,29 @@ export function percentOfReferenceIntake(nutrient: ReferenceIntakeNutrient, amou
 /** The order the arcs and the legend are drawn in. */
 const MACRO_ORDER: MacroKey[] = ["fat", "carbs", "protein"];
 
-function storedGrams(value: number | string | null | undefined): number | null {
+/** A stored figure as a number, or null when it is missing, empty, negative or not a number. */
+export function storedGrams(value: number | string | null | undefined): number | null {
   const parsed = typeof value === "string" ? Number.parseFloat(value) : value;
 
   if (parsed == null || !Number.isFinite(parsed) || parsed < 0) return null;
 
   return parsed;
+}
+
+/**
+ * Whether a recipe stores Nutrition Information of its own: calories, or a macro above zero. Its
+ * values are then the whole group and nothing is worked out beside it; zero macros alone are none.
+ */
+export function suppliesNutrition(recipe: {
+  calories: number | string | null;
+  fat: number | string | null;
+  carbs: number | string | null;
+  protein: number | string | null;
+}): boolean {
+  return (
+    storedGrams(recipe.calories) !== null ||
+    MACRO_ORDER.some((key) => (storedGrams(recipe[key]) ?? 0) > 0)
+  );
 }
 
 /**

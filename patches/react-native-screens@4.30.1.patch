@@ -1,24 +1,234 @@
+diff --git a/ios/RNSBarButtonItem.h b/ios/RNSBarButtonItem.h
+index a26d1254eafd89268f65d968988cf6a3b8c1e457..2cbcee656b7955754b5121f4c4833ac56cb77e07 100644
+--- a/ios/RNSBarButtonItem.h
++++ b/ios/RNSBarButtonItem.h
+@@ -17,4 +17,7 @@ typedef void (^RNSBarButtonMenuItemAction)(NSString *menuId);
+                    imageLoader:(RCTImageLoader *)imageLoader;
+ #endif // defined(__cplusplus)
+ 
++/// Norish patch: sets the badge and accessibility label from a config, the parts that change in place.
++- (void)updateFromConfig:(NSDictionary *)dict;
++
+ @end
+diff --git a/ios/RNSBarButtonItem.mm b/ios/RNSBarButtonItem.mm
+index c435fdd1dab11f39dc78367860e8f568c953ea8c..17d0bf25a12f489f5e085b428892f1841cc3fccd 100644
+--- a/ios/RNSBarButtonItem.mm
++++ b/ios/RNSBarButtonItem.mm
+@@ -341,6 +341,27 @@ - (void)setTitleStyleFromConfig:(NSDictionary *)titleStyle
+   [self setTitleTextAttributes:attrs forState:UIControlStateFocused];
+ }
+ 
++- (void)updateFromConfig:(NSDictionary *)dict
++{
++  self.accessibilityLabel = dict[@"accessibilityLabel"];
++#if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
++  if (@available(iOS 26.0, *)) {
++    NSDictionary *badgeObj = dict[@"badge"];
++    NSString *shown = self.badge.stringValue;
++    if (badgeObj != nil) {
++      [self setBadgeFromConfig:badgeObj];
++    } else {
++      self.badge = nil;
++    }
++    // The bar draws a new badge only when it lays the item out again.
++    if (![self.badge.stringValue isEqualToString:shown] && self.badge.stringValue != shown) {
++      self.hidden = YES;
++      self.hidden = NO;
++    }
++  }
++#endif
++}
++
+ #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
+ - (void)setBadgeFromConfig:(NSDictionary *)badgeObj
+ {
+diff --git a/ios/RNSScreenStackHeaderConfig.mm b/ios/RNSScreenStackHeaderConfig.mm
+index 12f2272070030a771ca521140d99a3cfc854bf5f..977a402e31b2873f5a6a5255e2a91e6399d6119a 100644
+--- a/ios/RNSScreenStackHeaderConfig.mm
++++ b/ios/RNSScreenStackHeaderConfig.mm
+@@ -63,6 +63,9 @@ @implementation RNSScreenStackHeaderConfig {
+   /// Consumed & reset in `mountingTransactionDidMount:withSurfaceTelemetry:`.
+   bool _needsViewControllerUpdateInCurrentTransaction;
+   RCTImageLoader *_imageLoader;
++  /// Norish patch: the items built from each side's configs, keyed by their config without its badge and label.
++  NSMutableDictionary<NSDictionary *, UIBarButtonItem *> *_leftItemCache;
++  NSMutableDictionary<NSDictionary *, UIBarButtonItem *> *_rightItemCache;
+ }
+ 
+ - (instancetype)initWithFrame:(CGRect)frame
+@@ -676,8 +679,9 @@ + (void)updateViewController:(UIViewController *)vc
+   navitem.leftItemsSupplementBackButton = config.backButtonInCustomView;
+ #endif
+   navitem.titleView = nil;
+-  navitem.leftBarButtonItems = nil;
+-  navitem.rightBarButtonItems = nil;
++  // Norish patch: the items are gathered first and set once, so unchanged items stay in the bar.
++  NSMutableArray<UIBarButtonItem *> *leftItems = [NSMutableArray new];
++  NSMutableArray<UIBarButtonItem *> *rightItems = [NSMutableArray new];
+ 
+ #if !TARGET_OS_TV
+   // We want to set navitem.searchController to nil only if we are sure
+@@ -690,17 +694,11 @@ + (void)updateViewController:(UIViewController *)vc
+     // `- [RNSScreenStackHeaderConfig replaceNavigationBarViewsWithSnapshotOfSubview:]` method.
+     switch (subview.type) {
+       case RNSScreenStackHeaderSubviewTypeLeft: {
+-        NSArray<UIBarButtonItem *> *currentItems = navitem.leftBarButtonItems ?: @[];
+-        NSMutableArray<UIBarButtonItem *> *mutableItems = [currentItems mutableCopy];
+-        [mutableItems addObject:[subview getUIBarButtonItem]];
+-        navitem.leftBarButtonItems = mutableItems;
++        [leftItems addObject:[subview getUIBarButtonItem]];
+         break;
+       }
+       case RNSScreenStackHeaderSubviewTypeRight: {
+-        NSArray<UIBarButtonItem *> *currentItems = navitem.rightBarButtonItems ?: @[];
+-        NSMutableArray<UIBarButtonItem *> *mutableItems = [currentItems mutableCopy];
+-        [mutableItems addObject:[subview getUIBarButtonItem]];
+-        navitem.rightBarButtonItems = mutableItems;
++        [rightItems addObject:[subview getUIBarButtonItem]];
+         break;
+       }
+       case RNSScreenStackHeaderSubviewTypeCenter:
+@@ -765,10 +763,18 @@ + (void)updateViewController:(UIViewController *)vc
+   // This assignment should be done after `navitem.titleView = ...` assignment (iOS 16.0 bug).
+   // See: https://github.com/software-mansion/react-native-screens/issues/1570 (comments)
+   navitem.title = config.title;
+-  navitem.leftBarButtonItems = [config barButtonItemsFromConfigs:config.headerLeftBarButtonItems
+-                                                withCurrentItems:navitem.leftBarButtonItems];
+-  navitem.rightBarButtonItems = [config barButtonItemsFromConfigs:config.headerRightBarButtonItems
+-                                                 withCurrentItems:navitem.rightBarButtonItems];
++  NSArray<UIBarButtonItem *> *left = [config barButtonItemsFromConfigs:config.headerLeftBarButtonItems
++                                                       withCurrentItems:leftItems
++                                                                  right:NO];
++  NSArray<UIBarButtonItem *> *right = [config barButtonItemsFromConfigs:config.headerRightBarButtonItems
++                                                        withCurrentItems:rightItems
++                                                                   right:YES];
++  if (![navitem.leftBarButtonItems isEqualToArray:left]) {
++    navitem.leftBarButtonItems = left;
++  }
++  if (![navitem.rightBarButtonItems isEqualToArray:right]) {
++    navitem.rightBarButtonItems = right;
++  }
+ 
+   // Setting navigation bar visibility is split to mitigate iOS 26 bug with bar button items
+   // (setting nav bar visibility should be done after `navitem.*BarButtonItems`).
+@@ -901,7 +907,17 @@ - (void)applySemanticContentAttributeIfNeededToNavCtrl:(UINavigationController *
+ 
+ - (NSArray<UIBarButtonItem *> *)barButtonItemsFromConfigs:(NSArray<NSDictionary<NSString *, id> *> *)dicts
+                                          withCurrentItems:(NSArray<UIBarButtonItem *> *)currentItems
++                                                    right:(BOOL)right
+ {
++  // Norish patch: an item whose config changed only in its badge or label is kept and updated, so a
++  // ticking timer neither rebuilds the bar, closing an open menu, nor drops a tap on the timer.
++  NSMutableDictionary<NSDictionary *, UIBarButtonItem *> *previous = right ? _rightItemCache : _leftItemCache;
++  NSMutableDictionary<NSDictionary *, UIBarButtonItem *> *next = [NSMutableDictionary new];
++  if (right) {
++    _rightItemCache = next;
++  } else {
++    _leftItemCache = next;
++  }
+   if (dicts.count == 0) {
+     return currentItems;
+   }
+@@ -909,11 +925,35 @@ - (void)applySemanticContentAttributeIfNeededToNavCtrl:(UINavigationController *
+   [items addObjectsFromArray:currentItems];
+   for (NSUInteger i = 0; i < dicts.count; i++) {
+     NSDictionary *dict = dicts[i];
++    NSMutableDictionary *key = [dict mutableCopy];
++    [key removeObjectForKey:@"badge"];
++    [key removeObjectForKey:@"accessibilityLabel"];
++    UIBarButtonItem *kept = previous[key];
++    if (kept != nil && next[key] == nil) {
++      // A spacing item is a plain UIBarButtonItem, kept as it is.
++      if ([kept isKindOfClass:RNSBarButtonItem.class]) {
++        [(RNSBarButtonItem *)kept updateFromConfig:dict];
++      }
++      next[key] = kept;
++      NSNumber *index = dict[@"index"];
++      if (index.integerValue < items.count) {
++        [items insertObject:kept atIndex:index.integerValue];
++      } else {
++        [items addObject:kept];
++      }
++      continue;
++    }
+     if (dict[@"buttonId"] || dict[@"menu"]) {
++      // Weak, because the item cache on self keeps these blocks alive.
++      __weak RNSScreenStackHeaderConfig *weakSelf = self;
+       RNSBarButtonItem *item = [[RNSBarButtonItem alloc] initWithConfig:dict
+           action:^(NSString *buttonId) {
++            RNSScreenStackHeaderConfig *strongSelf = weakSelf;
++            if (strongSelf == nil) {
++              return;
++            }
+             auto eventEmitter = std::static_pointer_cast<const facebook::react::RNSScreenStackHeaderConfigEventEmitter>(
+-                self->_eventEmitter);
++                strongSelf->_eventEmitter);
+             if (eventEmitter && buttonId) {
+               eventEmitter->onPressHeaderBarButtonItem(
+                   facebook::react::RNSScreenStackHeaderConfigEventEmitter::OnPressHeaderBarButtonItem{
+@@ -921,8 +961,12 @@ - (void)applySemanticContentAttributeIfNeededToNavCtrl:(UINavigationController *
+             }
+           }
+           menuAction:^(NSString *menuId) {
++            RNSScreenStackHeaderConfig *strongSelf = weakSelf;
++            if (strongSelf == nil) {
++              return;
++            }
+             auto eventEmitter = std::static_pointer_cast<const facebook::react::RNSScreenStackHeaderConfigEventEmitter>(
+-                self->_eventEmitter);
++                strongSelf->_eventEmitter);
+             if (eventEmitter && menuId) {
+               eventEmitter->onPressHeaderBarButtonMenuItem(
+                   facebook::react::RNSScreenStackHeaderConfigEventEmitter::OnPressHeaderBarButtonMenuItem{
+@@ -930,6 +974,7 @@ - (void)applySemanticContentAttributeIfNeededToNavCtrl:(UINavigationController *
+             }
+           }
+           imageLoader:_imageLoader];
++      next[key] = item;
+       NSNumber *index = dict[@"index"];
+       if (index.integerValue < items.count) {
+         [items insertObject:item atIndex:index.integerValue];
+@@ -942,6 +987,7 @@ - (void)applySemanticContentAttributeIfNeededToNavCtrl:(UINavigationController *
+                                                                             action:nil];
+       NSNumber *spacingValue = dict[@"spacing"];
+       item.width = [spacingValue doubleValue];
++      next[key] = item;
+       NSNumber *index = dict[@"index"];
+       if (index.integerValue < items.count) {
+         [items insertObject:item atIndex:index.integerValue];
+@@ -1109,6 +1155,9 @@ - (void)prepareForRecycle
+ {
+   [super prepareForRecycle];
+   _initialPropsSet = NO;
++  // A recycled config must not hand another screen this screen's items.
++  _leftItemCache = nil;
++  _rightItemCache = nil;
+ 
+   _lastSendState = react::RNSScreenStackHeaderConfigState(react::Size{}, react::EdgeInsets{}, react::Point{});
+ }
 diff --git a/ios/RNSSearchBar.h b/ios/RNSSearchBar.h
-index 32efddb55b0522aee21df09351c53957680d2abf..6912927cdb24d52bb377c004f06a7b051050f0b2 100644
+index 32efddb55b0522aee21df09351c53957680d2abf..8efd6cd5100de181bceb42306feffbe9ab86641f 100644
 --- a/ios/RNSSearchBar.h
 +++ b/ios/RNSSearchBar.h
-@@ -25,6 +25,14 @@
+@@ -25,6 +25,16 @@
  
  @property (nonatomic, retain) UISearchController *controller;
  
-+/// The search bar whose editing ended in this run loop turn, if any. UIKit ends the editing before it
-+/// asks to leave the search tab on its x, which is how the tab bar controller tells that x apart.
-++ (nullable RNSSearchBar *)searchBarThatJustEndedEditing;
++/// The search bar with the software keyboard, kept through the run loop turn that ends its editing. UIKit
++/// asks to leave the search tab on its x just after that end, or on the Duo before it: how that x is told
++/// apart. Nil with a hardware keyboard, where the tabs stay on screen and a tab tap leaves.
+++ (nullable RNSSearchBar *)searchBarWithKeyboard;
 +
 +/// The search tab stays on its x: the search comes back after the cancel, with its text and its x,
 +/// without the keyboard.
 +- (void)keepSearchOverCancel;
++- (void)endRefusingFocus;
 +
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(16_0) && !TARGET_OS_TV
  - (UINavigationItemSearchBarPlacement)placementAsUINavigationItemSearchBarPlacement API_AVAILABLE(ios(16.0))
      API_UNAVAILABLE(tvos, watchos);
 diff --git a/ios/RNSSearchBar.mm b/ios/RNSSearchBar.mm
-index 2345734e9142c5f2ace02ba4f1e6463e53783e29..406cc4f9d1efd2486d10d55398f31475bc0810b7 100644
+index 2345734e9142c5f2ace02ba4f1e6463e53783e29..212751e272444fd0a9bfce0c0d38031e9dfece70 100644
 --- a/ios/RNSSearchBar.mm
 +++ b/ios/RNSSearchBar.mm
 @@ -14,6 +14,9 @@
@@ -31,25 +241,51 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..406cc4f9d1efd2486d10d55398f31475
  @implementation RNSSearchBar {
    UISearchController *_controller;
    UIColor *_textColor;
-@@ -22,10 +25,29 @@ @implementation RNSSearchBar {
+@@ -22,10 +25,60 @@ @implementation RNSSearchBar {
    // default behavior after setting explicit value for the prop.
    BOOL _isObscureBackgroundSet;
    BOOL _isHideNavigationBarSet;
 +
 +  // The search tab stays on its x: the text to put back once the cancel has dismissed the search.
 +  NSString *_textKeptOverCancel;
-+  // Reselecting the search tab focuses the field a moment later, around the search presenting again:
-+  // refuse that one focus.
++  // Reselecting the search tab queues a focus of the field, which lands around the search presenting
++  // again: refuse that one focus.
 +  BOOL _refusesFocus;
  }
  
  @synthesize controller = _controller;
  
-+static __weak RNSSearchBar *sSearchBarThatJustEndedEditing = nil;
++static __weak RNSSearchBar *sSearchBarWithKeyboard = nil;
++// A software keyboard covers the screen: a hardware keyboard's shortcut bar is shorter than 100 pt.
++// Cleared a run loop turn late, like the bar, so the x that lowers it still reads it up.
++static BOOL sKeyboardCovers = NO;
++static BOOL sSoftwareKeyboardUp = NO;
 +
-++ (RNSSearchBar *)searchBarThatJustEndedEditing
+++ (void)initialize
 +{
-+  return sSearchBarThatJustEndedEditing;
++  if (self != RNSSearchBar.class) {
++    return;
++  }
++  [NSNotificationCenter.defaultCenter addObserverForName:UIKeyboardWillChangeFrameNotification
++                                                  object:nil
++                                                   queue:nil
++                                              usingBlock:^(NSNotification *note) {
++                                                CGRect end = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
++                                                CGRect shown = CGRectIntersection(end, UIScreen.mainScreen.bounds);
++                                                sKeyboardCovers = CGRectGetHeight(shown) > 100;
++                                                if (sKeyboardCovers) {
++                                                  sSoftwareKeyboardUp = YES;
++                                                  return;
++                                                }
++                                                dispatch_async(dispatch_get_main_queue(), ^{
++                                                  sSoftwareKeyboardUp = sKeyboardCovers;
++                                                });
++                                              }];
++}
++
+++ (RNSSearchBar *)searchBarWithKeyboard
++{
++  return sSoftwareKeyboardUp ? sSearchBarWithKeyboard : nil;
 +}
 +
 +- (void)keepSearchOverCancel
@@ -58,10 +294,15 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..406cc4f9d1efd2486d10d55398f31475
 +  _refusesFocus = YES;
 +}
 +
++- (void)endRefusingFocus
++{
++  _refusesFocus = NO;
++}
++
  - (instancetype)init
  {
    if (self = [super init]) {
-@@ -46,6 +68,7 @@ - (void)initCommonProps
+@@ -46,6 +99,7 @@ - (void)initCommonProps
  #endif
  
    _controller.searchBar.delegate = self;
@@ -69,7 +310,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..406cc4f9d1efd2486d10d55398f31475
  
    _isObscureBackgroundSet = NO;
    _isHideNavigationBarSet = NO;
-@@ -248,6 +271,24 @@ - (UINavigationItemSearchBarPlacement)placementAsUINavigationItemSearchBarPlacem
+@@ -248,6 +302,24 @@ - (UINavigationItemSearchBarPlacement)placementAsUINavigationItemSearchBarPlacem
  
  #pragma mark delegate methods
  
@@ -94,18 +335,27 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..406cc4f9d1efd2486d10d55398f31475
  - (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar
  {
  #if !TARGET_OS_TV
-@@ -265,6 +306,10 @@ - (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar
+@@ -258,6 +330,7 @@ - (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar
+   }
+ #endif
+ 
++  sSearchBarWithKeyboard = self;
+   [self showCancelButton];
+   [self becomeFirstResponder];
+   [self emitOnFocusEvent];
+@@ -265,6 +338,11 @@ - (void)searchBarTextDidBeginEditing:(UISearchBar *)searchBar
  
  - (void)searchBarTextDidEndEditing:(UISearchBar *)searchBar
  {
-+  sSearchBarThatJustEndedEditing = self;
 +  dispatch_async(dispatch_get_main_queue(), ^{
-+    sSearchBarThatJustEndedEditing = nil;
++    if (!searchBar.searchTextField.isEditing) {
++      sSearchBarWithKeyboard = nil;
++    }
 +  });
    [self emitOnBlurEvent];
    [self hideCancelButton];
  }
-@@ -282,7 +327,9 @@ - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar
+@@ -282,7 +360,9 @@ - (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar
  #if !TARGET_OS_TV
  - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar
  {
@@ -117,7 +367,7 @@ index 2345734e9142c5f2ace02ba4f1e6463e53783e29..406cc4f9d1efd2486d10d55398f31475
    [self hideCancelButton];
  
 diff --git a/ios/tabs/host/RNSTabBarController.mm b/ios/tabs/host/RNSTabBarController.mm
-index 4e0e1118e1aca72354dbb92d6b1bef43c3605510..bbf517d949d4ac59e3b0b6813b234ed62936030c 100644
+index 4e0e1118e1aca72354dbb92d6b1bef43c3605510..350800f8a47ae483f44be5684ac0d0c7036709d7 100644
 --- a/ios/tabs/host/RNSTabBarController.mm
 +++ b/ios/tabs/host/RNSTabBarController.mm
 @@ -9,6 +9,7 @@
@@ -128,17 +378,18 @@ index 4e0e1118e1aca72354dbb92d6b1bef43c3605510..bbf517d949d4ac59e3b0b6813b234ed6
  #import "RNSTabsHostComponentView.h"
  #import "RNSTabsNavigationStateObserverRegistry.h"
  
-@@ -268,6 +269,27 @@ - (void)setSelectedViewController:(__kindof UIViewController *)selectedViewContr
+@@ -268,6 +269,32 @@ - (void)setSelectedViewController:(__kindof UIViewController *)selectedViewContr
  }
  
  #if RNS_UITAB_API_SDK_AVAILABLE
 +/// The x's cancel collapses the search tab's field; selecting the tab again brings it back. Out to `other`
-+/// and back, unseen by JS and without animation.
-+- (void)reselectSearchTabVia:(UITab *)other API_AVAILABLE(ios(18.0))
++/// and back, unseen by JS and without animation; `searchBar` refuses the refocus that selecting queues.
++- (void)reselectSearchTabVia:(UITab *)other searchBar:(RNSSearchBar *)searchBar API_AVAILABLE(ios(18.0))
 +{
 +  UITab *searchTab = self.selectedTab;
 +  dispatch_async(dispatch_get_main_queue(), ^{
 +    if (self.selectedTab != searchTab) {
++      [searchBar endRefusingFocus];
 +      return;
 +    }
 +    self->_isApplyingProgrammaticTabSelection = YES;
@@ -150,25 +401,29 @@ index 4e0e1118e1aca72354dbb92d6b1bef43c3605510..bbf517d949d4ac59e3b0b6813b234ed6
 +    }];
 +    self->_isHandlingExplicitSelectionUpdate = NO;
 +    self->_isApplyingProgrammaticTabSelection = NO;
++    // Selecting the search tab queued the field's refocus on the main queue: release the latch behind it.
++    dispatch_async(dispatch_get_main_queue(), ^{
++      [searchBar endRefusingFocus];
++    });
 +  });
 +}
 +
  - (void)setSelectedTab:(UITab *)selectedTab API_AVAILABLE(ios(18.0))
  {
    [super setSelectedTab:selectedTab];
-@@ -462,6 +484,19 @@ - (BOOL)shouldPreventNativeTabSelection:(nonnull UIViewController *)nextViewCont
+@@ -462,6 +489,19 @@ - (BOOL)shouldPreventNativeTabSelection:(nonnull UIViewController *)nextViewCont
  /// `tabBarController:shouldSelectViewController:` and the `UITab` `tabBarController:shouldSelectTab:`.
  - (BOOL)interceptUserSelectionOfViewController:(nonnull UIViewController *)viewController
  {
 +#if RNS_UITAB_API_SDK_AVAILABLE && RNS_IPHONE_OS_VERSION_AVAILABLE(26_0) && !TARGET_OS_TV && !TARGET_OS_VISION
 +  if (@available(iOS 26.0, *)) {
 +    // The search tab's x with the keyboard up leaves the tab: stay, with the keyboard down. With the
-+    // keyboard already down, no editing ends first, and the x leaves as UIKit has it.
-+    RNSSearchBar *searchBar = RNSSearchBar.searchBarThatJustEndedEditing;
++    // keyboard already down, no search bar holds it, and the x leaves as UIKit has it.
++    RNSSearchBar *searchBar = RNSSearchBar.searchBarWithKeyboard;
 +    if (RNS_UITAB_API_ENABLED && searchBar != nil && [self.selectedTab isKindOfClass:UISearchTab.class] &&
 +        viewController.tab != nil && viewController.tab != self.selectedTab) {
 +      [searchBar keepSearchOverCancel];
-+      [self reselectSearchTabVia:viewController.tab];
++      [self reselectSearchTabVia:viewController.tab searchBar:searchBar];
 +      return YES;
 +    }
 +  }

@@ -1,9 +1,10 @@
 import type { HeaderItem } from "@/lib/header-item";
+import type { PageAction } from "@/lib/page-action";
 import type { DerivedValue } from "react-native-reanimated";
 import React from "react";
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { AccountMenu } from "@/components/account-menu";
-import { Stack } from "expo-router";
+import { ScreenHeader } from "@/components/screen-header";
 
 /** How far the list scrolls before the title has faded out under the soft top edge. */
 const TITLE_FADE = 28;
@@ -12,17 +13,20 @@ const TITLE_FADE = 28;
 export const SCROLLED_PAST = 8;
 
 /** A tab root's title, left on the bar's line, fading up with the list's `offset`; its items sit
- * beside the avatar menu, last. `drawsTitle` false keeps the title for VoiceOver alone. */
+ * beside the avatar menu, last, and on a side-bar window the timer and the page action join them. `drawsTitle` false keeps the title for VoiceOver alone. */
 export function TabRootHeader({
   title,
   items = [],
   offset,
   drawsTitle = true,
+  action,
 }: {
   title: string;
   items?: HeaderItem[];
   offset: DerivedValue<number>;
   drawsTitle?: boolean;
+  /** Left out where the screen draws it itself, outside a list or over sections that swap. */
+  action?: PageAction | null;
 }) {
   const titleStyle = useAnimatedStyle(() => ({
     opacity: interpolate(offset.value, [0, TITLE_FADE], [1, 0], Extrapolation.CLAMP),
@@ -30,7 +34,28 @@ export function TabRootHeader({
   }));
 
   return (
-    <Stack.Screen
+    <ScreenHeader
+      action={action}
+      left={
+        drawsTitle
+          ? [
+              {
+                type: "custom",
+                element: (
+                  <Animated.Text
+                    accessibilityElementsHidden
+                    accessible={false}
+                    className="text-foreground text-[34px] font-semibold"
+                    style={titleStyle}
+                  >
+                    {title}
+                  </Animated.Text>
+                ),
+                hidesSharedBackground: true,
+              },
+            ]
+          : []
+      }
       options={{
         title,
         headerShown: true,
@@ -40,30 +65,8 @@ export function TabRootHeader({
         scrollEdgeEffects: { top: "soft" },
         // The native title stays for VoiceOver, which skips the drawn one as it fades out.
         headerTitleStyle: { color: "transparent" },
-        unstable_headerLeftItems: () =>
-          drawsTitle
-            ? [
-                {
-                  type: "custom",
-                  element: (
-                    <Animated.Text
-                      accessibilityElementsHidden
-                      accessible={false}
-                      className="text-foreground text-[34px] font-semibold"
-                      style={titleStyle}
-                    >
-                      {title}
-                    </Animated.Text>
-                  ),
-                  hidesSharedBackground: true,
-                },
-              ]
-            : [],
-        unstable_headerRightItems: () => [
-          ...items,
-          { type: "custom", element: <AccountMenu />, hidesSharedBackground: true },
-        ],
       }}
+      right={[...items, { type: "custom", element: <AccountMenu />, hidesSharedBackground: true }]}
     />
   );
 }

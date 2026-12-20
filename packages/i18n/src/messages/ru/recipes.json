@@ -51,7 +51,8 @@
     "addToCalendar": "Добавить в календарь",
     "deleteRecipe": "Удалить рецепт",
     "recipeOptions": "Параметры рецепта",
-    "pantryCoverage": "{percent} ингредиентов дома"
+    "pantryCoverage": "{percent} ингредиентов дома",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Открыть оригинальный рецепт",
@@ -60,9 +61,10 @@
     "showMore": "Показать больше",
     "showLess": "Показать меньше",
     "steps": "Шаги",
+    "stepIngredients": "{count, plural, one {# ингредиент} few {# ингредиента} many {# ингредиентов} other {# ингредиента}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# оценка} few {# оценки} many {# оценок} other {# оценки}}",
     "notes": "Заметки",
     "addToGroceries": "Добавить в список покупок",
-    "ratingPrompt": "Что вы думаете об этом рецепте?",
     "notFound": "Рецепт не найден",
     "offline": "Для этого рецепта нужно подключение",
     "notFoundMessage": "Такого рецепта не существует или у вас нет прав на просмотр.",
@@ -80,7 +82,10 @@
     "increaseServings": "Больше порций",
     "multiplier": "Множитель",
     "rateStars": "Оценить на {count} из 5",
-    "stepPhoto": "Фото шага"
+    "stepPhoto": "Фото шага",
+    "rating": "Оценка",
+    "info": "Инфо",
+    "sections": "Разделы рецепта"
   },
   "actions": {
     "plan": "Запланировать",
@@ -284,14 +289,13 @@
     "saturatedFat": "в т. ч. насыщенные жиры",
     "sugars": "в т. ч. сахара",
     "sodium": "Натрий",
-    "moreNutrients": "Больше нутриентов",
-    "fewerNutrients": "Меньше нутриентов",
+    "details": "Подробнее",
+    "barLabel": "Калории по питательным веществам: {shares}",
     "starredMayBeHigher": "Не у всех ингредиентов есть это значение, поэтому значения со * могут быть выше",
     "referenceIntake": "% от суточной референсной нормы для взрослого ({calories} kcal)",
     "showingPortions": "Показаны значения для {count} {count, plural, one {порции} few {порций} many {порций} other {порции}}",
     "estimated": "Приблизительно",
     "leftOut": "{count, plural, one {# строка не учтена} few {# строки не учтены} many {# строк не учтено} other {# строки не учтено}}",
-    "leftOutStarred": "{count, plural, one {# строка не учтена} few {# строки не учтены} many {# строк не учтено} other {# строки не учтено}}, поэтому значения со * могут быть выше",
     "estimatedByAI": "оценено ИИ",
     "reasons": {
       "seasoning": "приправа",
@@ -306,8 +310,7 @@
     "decreasePortions": "Меньше порций",
     "increasePortions": "Больше порций",
     "portions": "{count, plural, one {# порция} few {# порции} many {# порций} other {# порции}}",
-    "percentOfReference": "{percent}% от {amount}",
-    "percentOfDailyReference": "{percent}% от суточной нормы {amount}"
+    "percentOfReference": "{percent}% от {amount}"
   },
   "measurementSystem": {
     "label": "Система мер",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {порция} few {порции} many {порций} other {порции}}"
   },
   "cookingTime": {
-    "title": "Время приготовления",
     "prep": "Подготовка",
     "cook": "Готовка",
-    "other": "Прочее время",
-    "total": "Всего"
+    "other": "Прочее время"
   },
   "cookbooks": {
     "addCookbook": "Добавить книгу",
@@ -452,13 +453,13 @@
     "panelTitle": "Добавить в книгу",
     "newWithRecipe": "Новая книга с этим рецептом",
     "noneEditable": "Пока нет кулинарных книг, доступных вам для изменения.",
-    "cardTitle": "В кулинарных книгах",
     "removeFromCookbook": "Убрать из книги",
     "noMatchingMembers": "Ни один рецепт в этой книге не подходит под фильтры.",
     "membersLabel": "Рецепты в этой книге",
     "showMore": "Показать ещё",
     "willBeCreated": "Будет создана при сохранении",
     "manage": "Управлять",
+    "more": "+{count} ещё",
     "addRecipes": "Добавить рецепты",
     "addRecipesTitle": "Добавить рецепты в «{title}»",
     "searchRecipes": "Поиск рецептов",

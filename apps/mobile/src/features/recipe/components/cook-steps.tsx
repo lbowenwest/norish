@@ -8,6 +8,7 @@ import Animated, {
   ReduceMotion,
   useReducedMotion,
 } from "react-native-reanimated";
+import { useWindowLayout } from "@/lib/window-layout";
 
 import type { ResolvedCookingModeStep } from "@norish/shared-react/recipes";
 
@@ -33,7 +34,15 @@ function StepColumn({
   reduceMotion: boolean;
   onStepChange: (step: number) => void;
 }) {
-  const pager = useStepPager({ count: steps.length, current, reduceMotion, onStepChange });
+  const { cookPeeks, unfolded } = useWindowLayout();
+  const pager = useStepPager({
+    count: steps.length,
+    current,
+    reduceMotion,
+    peeks: cookPeeks,
+    topAligned: unfolded,
+    onStepChange,
+  });
   const first = Math.max(current - WINDOW, 0);
 
   return (

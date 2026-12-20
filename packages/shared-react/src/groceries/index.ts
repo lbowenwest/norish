@@ -31,9 +31,9 @@ export {
 } from "./drop-plan";
 export type { RecipeGroceries } from "./group-by-recipe";
 export { groupGroceriesByRecipe } from "./group-by-recipe";
-export type { PickedFood } from "./types";
+export type { PickedFood, ToAddFood } from "./types";
 
-export { isUnsyncedPantryItem, mergePantryAdded, mergePantryRemoved } from "./pantry-merge";
+export { mergePantryEntry, mergePantryRemoved } from "./pantry-merge";
 export { useAisleChoice } from "./use-aisle-choice";
 export { useAddAtOnce } from "./use-add-at-once";
 export { useGroceriesMutations } from "./use-groceries-mutations";
@@ -61,9 +61,24 @@ export type { GroceryLineControls } from "./use-grocery-lines";
 export { useGroceryLines } from "./use-grocery-lines";
 export { useLinesToBuy } from "./use-lines-to-buy";
 export { useParsedGroceryName } from "./use-parsed-grocery-name";
+export { useOpenPantryFood } from "./use-open-pantry-food";
+export { usePantryDateSaved } from "./use-pantry-date-saved";
 export { usePantryField } from "./use-pantry-field";
+export { usePantryAddScreen } from "./use-pantry-add-screen";
+export { useFoodChoice } from "./use-food-choice";
+export { useRowStep } from "./use-row-step";
+export type {
+  PantryAddStart,
+  PantryAddStep,
+  PantryScanResult,
+  PantryScanStep,
+} from "./use-pantry-add-screen";
+export { usePantryToAdd } from "./use-pantry-to-add";
+export type { ToAddRow } from "./use-pantry-to-add";
 export { usePantryMutations } from "./use-pantry-mutations";
-export { usePantryFoodDraft } from "./use-pantry-food-draft";
+export { usePantryFoodView } from "./use-pantry-food-view";
+export { usePantryFoods } from "./use-pantry-foods";
+export { usePantryStockText } from "./use-pantry-stock-text";
 export { usePutOnTheList } from "./use-put-on-the-list";
 export { usePantryQuery } from "./use-pantry-query";
 export { usePantrySubscription } from "./use-pantry-subscription";
@@ -83,6 +98,7 @@ export {
   useStorePrices,
   useStorePricesSubscription,
 } from "./use-store-prices";
+export { useStockText } from "./use-stock-text";
 export { useStoreTotal } from "./use-store-total";
 export { useStoresMutations } from "./use-stores-mutations";
 export { useStoreGroceryCount, useStoresQuery } from "./use-stores-query";

@@ -3,46 +3,49 @@ import { ScrollView, Text, View } from "react-native";
 import { IngredientIconSlots } from "@/components/ingredient-icon";
 import { useIntl } from "react-intl";
 
-import { useLoadedSpellingRules } from "@norish/shared-react/config";
-import {
-  useAmountDisplayPreference,
-  useLoadedPageRecipe,
-  usePageIngredients,
-  useUnitFormatter,
-} from "@norish/shared-react/recipes";
-import { formatLineAmount, pluralAmount } from "@norish/shared/lib/format-amount";
-import { sizeOfLine } from "@norish/shared/lib/spelling-keys";
+import type { ResolvedCookingModeStep } from "@norish/shared-react/recipes";
+import { useLoadedPageRecipe, usePageIngredients } from "@norish/shared-react/recipes";
+import { toggled } from "@norish/shared/lib/toggled";
 
-import { ingredientRows } from "../utils/recipe-rows";
-import { Line, OptionsMenu, ServingsControl } from "./ingredients-section";
+import { ingredientRows, lineTick, stepIngredientRows } from "../utils/recipe-rows";
+import { IngredientLines } from "./ingredient-lines";
+import { OptionsMenu, ServingsControl } from "./ingredients-section";
 
-/** The recipe's lines at the page's servings, large and tickable for this Cooking Session. */
+/** The recipe's lines at the page's servings, large and tickable for this Cooking Session; with
+ * `step`, only the lines its current step uses at its share, and nothing when it uses none. */
 export function CookIngredients({
   checked,
   onCheckedChange,
+  step,
+  top = 24,
 }: {
-  checked: ReadonlySet<number>;
-  onCheckedChange: (checked: ReadonlySet<number>) => void;
+  checked: ReadonlySet<string>;
+  onCheckedChange: (checked: ReadonlySet<string>) => void;
+  step?: { steps: readonly ResolvedCookingModeStep[]; current: number };
+  /** The space above the title. */
+  top?: number;
 }) {
   const intl = useIntl();
   const recipe = useLoadedPageRecipe();
   const display = usePageIngredients();
-  const { mode } = useAmountDisplayPreference();
-  const { formatUnitOnly } = useUnitFormatter(intl.locale);
-  const sizeRules = useLoadedSpellingRules();
-  const toggle = (index: number) => {
-    const next = new Set(checked);
 
-    if (!next.delete(index)) next.add(index);
-    onCheckedChange(next);
-  };
+  const all = ingredientRows(display, recipe.systemUsed);
+  const rows = step
+    ? stepIngredientRows(all, step.steps, step.current)
+    : all.map((row) => (row.kind === "line" ? { ...row, tick: lineTick(row.index) } : row));
+  const ticks = new Map(
+    rows.flatMap((row) => (row.kind === "line" ? [[row.index, row.tick]] : []))
+  );
+  const shown = new Set([...ticks].filter(([, tick]) => checked.has(tick)).map(([index]) => index));
+  const toggle = (index: number) => onCheckedChange(toggled(checked, ticks.get(index)!));
 
-  const rows = ingredientRows(display, recipe.systemUsed);
+  if (step && rows.length === 0) return null;
 
   return (
     <IngredientIconSlots rows={rows}>
       <ScrollView
-        contentContainerClassName="px-5 pt-6 pb-48"
+        contentContainerClassName="px-5 pb-48"
+        contentContainerStyle={{ paddingTop: top }}
         showsVerticalScrollIndicator={false}
         testID="cook-ingredients"
       >
@@ -61,29 +64,7 @@ export function CookIngredients({
             <OptionsMenu />
           </View>
         </View>
-        {rows.map((row) =>
-          row.kind === "heading" ? (
-            <Text
-              key={row.key}
-              className="text-muted border-separator border-t pt-[18px] pb-2 text-[15px] font-semibold"
-            >
-              {row.text}
-            </Text>
-          ) : (
-            <Line
-              key={row.key}
-              large
-              amount={formatLineAmount(row.line.amount, row.line.amountMax, mode, row.line.unit)}
-              checked={checked.has(row.index)}
-              foodId={row.foodId}
-              index={row.index}
-              name={row.line.ingredientName}
-              size={sizeOfLine(row.line.ingredientName, sizeRules)}
-              unit={row.line.unit ? formatUnitOnly(row.line.unit, pluralAmount(row.line)) : ""}
-              onToggle={toggle}
-            />
-          )
-        )}
+        <IngredientLines large checked={shown} rows={rows} onToggle={toggle} />
       </ScrollView>
     </IngredientIconSlots>
   );

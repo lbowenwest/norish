@@ -575,14 +575,8 @@ function gluedParts(token: string, rules: SpellingRules): string[] {
   return token.split(/(?<=\p{L})([/&+])(?=\p{L})/u);
 }
 
-/**
- * A name's parts at its joining words, outside brackets; null where none stands between two
- * parts or "and" and "or" are mixed. Whether the parts are foods is the resolver's to say.
- */
-export function joinedParts(
-  text: string,
-  rules: SpellingRules = BASE_SPELLING_RULES
-): JoinedParts | null {
+/** A name's words cut at each joining word outside brackets, and those words. */
+function cutAtJoiningWords(text: string, rules: SpellingRules) {
   const parts: string[][] = [[]];
   const words: JoinedParts["words"] = [];
   let depth = 0;
@@ -604,6 +598,23 @@ export function joinedParts(
     }
   }
 
+  return { parts, words };
+}
+
+/** Whether a text may name several foods, "and" and "or" mixed too. */
+export function mayNameSeveralFoods(text: string, rules: SpellingRules): boolean {
+  return cutAtJoiningWords(text, rules).parts.filter((part) => part.length > 0).length > 1;
+}
+
+/**
+ * A name's parts at its joining words, outside brackets; null where none stands between two
+ * parts or "and" and "or" are mixed. Whether the parts are foods is the resolver's to say.
+ */
+export function joinedParts(
+  text: string,
+  rules: SpellingRules = BASE_SPELLING_RULES
+): JoinedParts | null {
+  const { parts, words } = cutAtJoiningWords(text, rules);
   const joined = words[0]?.joined;
 
   if (!joined || words.some((word) => word.joined !== joined) || parts.some((p) => !p.length)) {
@@ -664,11 +675,20 @@ export function sameFood(
   rules: SpellingRules = BASE_SPELLING_RULES,
   keyOf = foodKey
 ): boolean {
-  const keysOf = (text: string | null | undefined) =>
-    [keyOf(text, rules)].flatMap((key) => (key ? [key, ...inflectedReadings(key, rules)] : []));
-  const keysOfA = new Set(keysOf(a));
+  const keysOfA = new Set(sameFoodKeys(a, rules, keyOf));
 
-  return keysOf(b).some((key) => keysOfA.has(key));
+  return sameFoodKeys(b, rules, keyOf).some((key) => keysOfA.has(key));
+}
+
+/** The keys `sameFood` compares: two texts share one where they are one food. */
+export function sameFoodKeys(
+  text: string | null | undefined,
+  rules: SpellingRules = BASE_SPELLING_RULES,
+  keyOf = foodKey
+): string[] {
+  const key = keyOf(text, rules);
+
+  return key ? [key, ...inflectedReadings(key, rules)] : [];
 }
 
 /** What may directly follow a size word: closing punctuation. A word that goes on is no size. */
@@ -697,4 +717,67 @@ export function sizeOfLine(
   if (joined && !AFTER_SIZE.test(rest)) return null;
 
   return { size, rest, joined };
+}
+
+/** A text's pieces at its commas outside brackets, as written. */
+export function commaPieces(text: string): string[] {
+  const pieces = [""];
+  let depth = 0;
+
+  for (const char of text) {
+    if ("([{".includes(char)) depth += 1;
+    if (")]}".includes(char)) depth = Math.max(0, depth - 1);
+    if (char === "," && depth === 0) pieces.push("");
+    else pieces[pieces.length - 1] += char;
+  }
+
+  return pieces;
+}
+
+/**
+ * The foods a text's commas separate, as the Pantry's field reads them, without an "and" before the
+ * last ("bread, milk, and eggs") unless `isFood` knows it as written. "Milk 1,5%" has a decimal.
+ */
+export function commaFoods(
+  text: string,
+  rules: SpellingRules = BASE_SPELLING_RULES,
+  isFood: (food: string) => boolean = () => false
+): string[] {
+  const isAnd = (word: string) => rules.joiningWords.has(ingredientAliasFold(word));
+  const pieces: string[] = [];
+
+  for (const piece of commaPieces(text)) {
+    const decimal = /\d$/.test(pieces.at(-1) ?? "") && /^\d/.test(piece);
+
+    pieces.push(decimal ? `${pieces.pop()},${piece}` : piece);
+  }
+
+  const foods = pieces.map((piece) => piece.trim()).filter((piece) => piece && !isAnd(piece));
+  const last = foods.at(-1);
+
+  if (last === undefined || foods.length < 2 || isFood(last)) return foods;
+  const [first = "", ...rest] = last.split(/\s+/);
+
+  return isAnd(first) ? [...foods.slice(0, -1), rest.join(" ")] : foods;
+}
+
+/**
+ * A typed text's commas, read one way by the server and the screens: the food `knownAs` finds by
+ * the whole text, its commas included, else the foods they separate (`commaFoods`).
+ */
+export function readCommas<F extends { text: string }>(
+  text: string,
+  rules: SpellingRules,
+  knownAs: (spelled: string) => F | undefined
+): F | string[] {
+  const clean = cleanSpelling(text);
+  const whole = knownAs(clean);
+  const foods = commaFoods(clean, rules, (food) => knownAs(food) !== undefined);
+  const asWritten = (spelled: string) =>
+    commaFoods(spelled, rules, () => true)
+      .map(ingredientAliasFold)
+      .join(",");
+
+  // A fold drops commas: "coconut, milk" is not the "coconut milk" the household knows.
+  return whole && (foods.length < 2 || asWritten(clean) === asWritten(whole.text)) ? whole : foods;
 }

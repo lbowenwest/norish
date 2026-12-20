@@ -5,10 +5,11 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import type { Db, DbTransaction } from "@norish/db/drizzle";
 import type { LineJoin } from "@norish/shared/lib/line-foods";
-import { db, holdLock } from "@norish/db/drizzle";
+import { db } from "@norish/db/drizzle";
 import {
   aisleLinks,
   groceries,
+  householdBarcodes,
   ingredientAliases,
   ingredientNutritionCorrections,
   ingredients,
@@ -27,8 +28,13 @@ import { inCatalogue, ownBeforeSeed } from "./household-scope";
 import { moveMergedAIChanges } from "./ingredient-ai-changes";
 import { rowsNaming, spellingsSeenBy } from "./ingredient-catalogue";
 import { ancestryCte } from "./ingredient-kinds";
+import { lockTree } from "./ingredient-tree-lock";
 import { writeRecipeLineFoodsTx } from "./ingredients";
-import { lockPantryFood } from "./pantry";
+import {
+  copyPantryRowsIntoFoodTx,
+  movePantryRowsByConditionTx,
+  readPantryMoveRowsTx,
+} from "./pantry";
 import { rekeyNutritionSharesTx } from "./recipe-enrichment";
 
 const qb = new QueryBuilder();
@@ -64,15 +70,13 @@ export async function fitsInCatalogueOf(
 
 /**
  * Rows holding a fact about an Ingredient, unique on it plus one column: a Product and Aisle Link
- * per Store; a store preference, correction and Pantry row per household.
+ * per Store; a store preference and nutrition correction per household.
  */
-const PANTRY_KEYED = { table: pantryIngredients, key: pantryIngredients.householdId } as const;
 const KEYED_BY_INGREDIENT = [
   { table: storeProductLinks, key: storeProductLinks.storeId },
   { table: aisleLinks, key: aisleLinks.storeId },
   { table: ingredientStorePreferences, key: ingredientStorePreferences.householdId },
   { table: ingredientNutritionCorrections, key: ingredientNutritionCorrections.householdId },
-  PANTRY_KEYED,
 ] as const;
 
 /**
@@ -98,16 +102,9 @@ async function repointKeyed(
   await tx.update(table).set({ ingredientId: targetId }).where(which);
 }
 
-/**
- * Serialise changes to the tree of parents: two changes that are each acyclic can close a cycle
- * together. Released with the transaction.
- */
-export async function lockTree(tx: DbTransaction): Promise<void> {
-  await holdLock(tx, "ingredient-tree");
-}
-
-/** Lock Ingredients for an edit, in id order so two edits over the same pair never deadlock. */
+/** Lock Ingredients for an edit, under the tree lock; how many of `ids` are there. */
 export async function lockIngredients(tx: DbTransaction, ids: readonly string[]): Promise<number> {
+  await lockTree(tx);
   const rows = await tx
     .select({ id: ingredients.id })
     .from(ingredients)
@@ -118,10 +115,8 @@ export async function lockIngredients(tx: DbTransaction, ids: readonly string[])
   return rows.length;
 }
 
-/** Take the tree lock, then the foods' rows; false where one of `ids` is gone. */
+/** `lockIngredients`, false where one of `ids` is gone. */
 export async function lockFoods(tx: DbTransaction, ids: readonly string[]): Promise<boolean> {
-  await lockTree(tx);
-
   return (await lockIngredients(tx, ids)) === new Set(ids).size;
 }
 
@@ -229,14 +224,14 @@ export async function mergeLockedFoods(
     .where(eq(ingredients.parentId, sourceId));
   await moveMergedAIChanges(tx, sourceId, targetId);
 
-  // Under the add's `pantry:<ingredient>` lock, so a Pantry add of the target waits for the move.
-  await lockPantryFood(tx, targetId);
+  await movePantryRowsByConditionTx(tx, eq(pantryIngredients.ingredientId, sourceId), (row) => ({
+    householdId: row.householdId,
+    ingredientId: targetId,
+  }));
   for (const keyed of KEYED_BY_INGREDIENT) {
     await repointKeyed(tx, keyed, eq(keyed.table.ingredientId, sourceId), targetId);
   }
-  for (const table of [groceries, recurringGroceries]) {
-    await tx.update(table).set({ ingredientId: targetId }).where(eq(table.ingredientId, sourceId));
-  }
+  await repointFoodRows(tx, (table) => eq(table.ingredientId, sourceId), targetId);
   await rekeyNutritionSharesTx(tx, recipesNaming(sourceId), new Map([[sourceId, targetId]]));
   await tx
     .update(ingredientAliases)
@@ -310,7 +305,7 @@ export function sameFoodName(name: AnyPgColumn, other: AnyPgColumn | string): SQ
 
 /**
  * The household's (else the seed's; null: the seed's alone) food that goes by `name` in any case,
- * other than `exceptId`, locked.
+ * other than `exceptId`, locked under the tree lock.
  */
 export async function lockIngredientNamed(
   tx: DbTransaction,
@@ -318,6 +313,7 @@ export async function lockIngredientNamed(
   name: string,
   exceptId?: string
 ): Promise<string | null> {
+  await lockTree(tx);
   const [row] = await tx
     .select({ id: ingredients.id })
     .from(ingredients)
@@ -336,8 +332,8 @@ export async function lockIngredientNamed(
 }
 
 /**
- * Move one spelling to another Ingredient (the unmerge): its rows go with it, links stay, a Pantry
- * duplicate folds. The caller holds the tree lock and both rows, the source kept a spelling.
+ * Move one spelling to another Ingredient (the unmerge): its rows and Barcodes go with it, links
+ * stay, a Pantry duplicate folds. The caller holds the tree lock and both rows, the source kept a spelling.
  */
 export async function moveCatalogueAlias(
   tx: DbTransaction,
@@ -348,13 +344,25 @@ export async function moveCatalogueAlias(
     .update(ingredientAliases)
     .set({ ingredientId: targetId, updatedAt: new Date() })
     .where(eq(ingredientAliases.id, aliasId));
-  await lockPantryFood(tx, targetId);
-  await repointKeyed(tx, PANTRY_KEYED, eq(pantryIngredients.ingredientAliasId, aliasId), targetId);
-  for (const table of [groceries, recurringGroceries]) {
-    await tx
-      .update(table)
-      .set({ ingredientId: targetId })
-      .where(eq(table.ingredientAliasId, aliasId));
+  await movePantryRowsByConditionTx(
+    tx,
+    and(
+      eq(pantryIngredients.ingredientAliasId, aliasId),
+      ne(pantryIngredients.ingredientId, targetId)
+    ),
+    (row) => ({ householdId: row.householdId, ingredientId: targetId })
+  );
+  await repointFoodRows(tx, (table) => eq(table.ingredientAliasId, aliasId), targetId);
+}
+
+/** Point the Groceries, recurring groceries and Barcodes `picked` names at another food. */
+async function repointFoodRows(
+  tx: DbTransaction,
+  picked: (table: typeof groceries | typeof recurringGroceries | typeof householdBarcodes) => SQL,
+  targetId: string
+): Promise<void> {
+  for (const table of [groceries, recurringGroceries, householdBarcodes]) {
+    await tx.update(table).set({ ingredientId: targetId }).where(picked(table));
   }
 }
 
@@ -366,8 +374,8 @@ export interface SplitPart {
 }
 
 /**
- * Point every row naming a food at the parts it splits into, then delete it (ADR-0037); the caller
- * holds the tree lock and the foods' locks.
+ * Point every row naming a food at the parts it splits into, then delete it (ADR-0037), forgetting
+ * its Barcodes, as a code names one food. The caller holds the tree lock and the foods' locks.
  */
 export async function splitCatalogueIngredient(
   tx: DbTransaction,
@@ -443,27 +451,16 @@ export async function splitCatalogueIngredient(
     );
   }
 
-  const keepers = await tx
-    .select({ householdId: pantryIngredients.householdId, userId: pantryIngredients.userId })
-    .from(pantryIngredients)
-    .where(eq(pantryIngredients.ingredientId, sourceId));
+  const keepers = await readPantryMoveRowsTx(tx, eq(pantryIngredients.ingredientId, sourceId));
 
   for (const householdId of new Set(keepers.map((keeper) => keeper.householdId))) {
     await assertOwnReferences(householdId, partFoods(parts), tx);
   }
   for (const part of keepers.length > 0 ? parts : []) {
-    await lockPantryFood(tx, part.ingredientId);
-    await tx
-      .insert(pantryIngredients)
-      .values(
-        keepers.map(({ householdId, userId }) => ({
-          householdId,
-          userId,
-          ingredientId: part.ingredientId,
-          ingredientAliasId: part.aliasId,
-        }))
-      )
-      .onConflictDoNothing();
+    await copyPantryRowsIntoFoodTx(tx, keepers, {
+      ingredientId: part.ingredientId,
+      ingredientAliasId: part.aliasId,
+    });
   }
   await tx.delete(ingredients).where(eq(ingredients.id, sourceId));
 }

@@ -1,10 +1,12 @@
+import type { HeaderItem } from "@/lib/header-item";
 import type { TabScroll } from "@/lib/use-tab-scroll";
-import React from "react";
+import React, { useEffect } from "react";
 import { View } from "react-native";
 import { TabRootHeader } from "@/components/tab-root-header";
 import { useConfirm } from "@/hooks/use-confirm";
 import { lightImpact } from "@/lib/haptics";
 import { TAB_ROUTES } from "@/lib/tab-routes";
+import { useWindowLayout } from "@/lib/window-layout";
 import { useRouter } from "expo-router";
 import { useIntl } from "react-intl";
 
@@ -21,10 +23,12 @@ import {
 } from "@norish/shared-react/groceries";
 import { useDevicePreference } from "@norish/shared-react/reader";
 import { groupGroceriesByIngredient } from "@norish/shared/lib/grocery-grouping";
+import { toggled } from "@norish/shared/lib/toggled";
 
 import type { GroceryListState } from "../hooks/use-grocery-list-state";
 import type { GroceryDrop } from "../utils/grocery-drop";
 import type { ListActions } from "./groceries-list";
+import { cardPages, inColumns, placementOf, placesAll } from "../utils/card-columns";
 import { planRecipeRowDrop, planStoreRowDrop } from "../utils/grocery-drop";
 import { recipeListRows, storeListRows, toggledGroup } from "../utils/list-rows";
 import { GroceriesList } from "./groceries-list";
@@ -32,23 +36,17 @@ import { GroceriesEmpty, GroceriesSkeleton } from "./groceries-states";
 import { listSettingsItem } from "./list-settings-item";
 import { ListSwitchSpace } from "./list-switch";
 
-/** Adds or removes `key`: the sets of folded sections and of open done tails. */
-function flipped(set: ReadonlySet<string>, key: string): Set<string> {
-  const next = new Set(set);
-
-  if (!next.delete(key)) next.add(key);
-
-  return next;
-}
-
 /** The Groceries page's list, by Store or by recipe, ticked in place, edited on a tap; its title
  * and settings fill the bar, the title riding the list's scroll. The page keeps its `state`. */
 export function GroceryListSection({
   scroll,
   state,
+  headerItems = [],
 }: {
   scroll: TabScroll;
   state: GroceryListState;
+  /** The page's own header items, before the list's settings. */
+  headerItems?: HeaderItem[];
 }) {
   const intl = useIntl();
   const router = useRouter();
@@ -71,6 +69,9 @@ export function GroceryListSection({
   const [view, setView] = useDevicePreference("groceryViewMode");
   const [grouped, setGrouped] = useDevicePreference("groceryGroupSimilar");
   const { doneOpen, setDoneOpen, collapsed, setCollapsed, openGroups, setOpenGroups } = state;
+  const { placement, setPlacement } = state;
+  const layout = useWindowLayout();
+  const { unfolded } = layout;
 
   // Until a read holds data an empty list is unknown, not empty: a failed first read stays a skeleton.
   const isListRead = groceries.length > 0 || (isRead && (view === "recipe" || storesRead));
@@ -89,10 +90,19 @@ export function GroceryListSection({
           intl.formatMessage({ id: "groceries.empty.manual" })
         )
       : [];
-  const rows =
+  const listed =
     view === "store"
       ? storeListRows({ stores, groceries, aisleFor, groups, doneOpen, collapsed })
       : recipeListRows(recipes, stores);
+  // New cards place themselves again; ticking, folding and dragging keep each where it is.
+  const stands = loading || placesAll(placement, listed);
+  const placed = stands ? placement : placementOf(listed);
+
+  // The page keeps the new placement once it is drawn.
+  useEffect(() => {
+    if (placed !== placement) setPlacement(placed);
+  }, [placed, placement, setPlacement]);
+  const rows = unfolded ? inColumns(listed, placed) : listed;
   // Planned against the list as it is when the row lands, and written as web writes a drop.
   const drop = (landed: GroceryDrop) => {
     const plan =
@@ -133,8 +143,8 @@ export function GroceryListSection({
       toggleGroceries(ids, isDone);
     },
     edit: (id) => router.push({ pathname: "/groceries/edit", params: { id } }),
-    toggleCollapsed: (key) => setCollapsed(flipped(collapsed, key)),
-    toggleDone: (key) => setDoneOpen(flipped(doneOpen, key)),
+    toggleCollapsed: (key) => setCollapsed(toggled(collapsed, key)),
+    toggleDone: (key) => setDoneOpen(toggled(doneOpen, key)),
     toggleGroup: (group) => setOpenGroups(toggledGroup(openGroups, group, groceries)),
     markAllDone: markAllDoneInStore,
     clearDone: clearDoneInStore,
@@ -146,6 +156,7 @@ export function GroceryListSection({
     <View className="bg-background flex-1" testID="groceries-screen">
       <TabRootHeader
         items={[
+          ...headerItems,
           listSettingsItem(intl, {
             canClear: groceries.length > 0,
             grouped,
@@ -166,6 +177,9 @@ export function GroceryListSection({
       <GroceriesList
         actions={actions}
         empty={loading ? <GroceriesSkeleton /> : nothing ? <GroceriesEmpty /> : null}
+        columns={
+          unfolded ? { fold: layout, pages: (shown) => cardPages(shown, placed) } : undefined
+        }
         header={<ListSwitchSpace />}
         loaded={!loading}
         openGroups={openGroups}

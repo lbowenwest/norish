@@ -175,7 +175,11 @@ describe("lines read through the reader's catalogue", () => {
     const viewer = { userId: reader, householdId: testHouseholdOf(reader) };
     const before = await countTestCatalogueRows();
     const lineReadings = await lineReadingsOf(viewer.householdId, { of: "visible" });
-    const library = await listLibrary(viewer, { limit: 10, pantryOnly: true, lineReadings });
+    const library = await listLibrary(viewer, {
+      limit: 10,
+      pantryToday: "2026-12-13",
+      lineReadings,
+    });
     const members = await listRecipes(
       viewer,
       10,
@@ -188,7 +192,7 @@ describe("lines read through the reader's catalogue", () => {
       undefined,
       undefined,
       undefined,
-      { pantryOnly: true, lineReadings }
+      { pantryToday: "2026-12-13", lineReadings }
     );
 
     expect(
@@ -196,7 +200,9 @@ describe("lines read through the reader's catalogue", () => {
     ).toEqual([0.5]);
     expect(members.recipes.map((one) => one.pantryCoverage)).toEqual([0.5]);
     // Read as stored, the other household's food is in no Pantry of the reader's.
-    await expect(listLibrary(viewer, { limit: 10, pantryOnly: true })).resolves.toMatchObject({
+    await expect(
+      listLibrary(viewer, { limit: 10, pantryToday: "2026-12-13" })
+    ).resolves.toMatchObject({
       total: 0,
     });
     await expect(countTestCatalogueRows()).resolves.toEqual(before);
@@ -227,7 +233,7 @@ describe("lines read through the reader's catalogue", () => {
     );
 
     // The add sheet sends each food it shows, read through or as stored, or the line as written.
-    const actor = { userId: reader, householdId: household };
+    const actor = { userId: reader, householdId: household, today: "2026-12-13" };
     const added = async (sent: Array<{ ingredientName: string; lineId?: string }>) => {
       const parts = (
         await groceryParts(
@@ -269,7 +275,7 @@ describe("lines read through the reader's catalogue", () => {
     const viewer = { userId: reader, householdId: household };
     const library = await listLibrary(viewer, {
       limit: 10,
-      pantryOnly: true,
+      pantryToday: "2026-12-13",
       lineReadings: readings,
     });
 
@@ -282,9 +288,9 @@ describe("lines read through the reader's catalogue", () => {
     const household = testHouseholdOf(reader);
     const ui = await mintTestFood(household, "ui");
     const {
-      lines: [uiLine, tomatenLine],
-    } = await recipe(author, ["ui", "GR CHERRYTOMATEN"]);
-    const actor = { userId: reader, householdId: household };
+      lines: [uiLine, tomatenLine, kipLine],
+    } = await recipe(author, ["ui", "GR CHERRYTOMATEN", "kipfilet, dun geplet"]);
+    const actor = { userId: reader, householdId: household, today: "2026-12-13" };
     // The sheet could not read the lines, so it keeps the stored foods.
     const kept = async (line: typeof uiLine) =>
       (
@@ -304,6 +310,11 @@ describe("lines read through the reader's catalogue", () => {
     // A line it reads as no food is its own text, resolved (here minted) in the reader's household.
     expect((await readTestIngredient(tomaten!))?.householdId).toBe(household);
     expect((await readTestIngredient(tomaten!))?.name).toBe("CHERRYTOMATEN");
+    // A comma in it still starts the preparation, where one typed separates foods.
+    const kip = await kept(kipLine);
+
+    expect(kip).toHaveLength(1);
+    expect((await readTestIngredient(kip[0]!))?.name).toBe("kipfilet");
     await expect(
       addPickedToPantry(crypto.randomUUID(), { ...actor, ingredientId: uiLine!.ingredientId! })
     ).resolves.toEqual([]);
@@ -328,7 +339,7 @@ describe("lines read through the reader's catalogue", () => {
     } = await recipe(author, ["uien en knoflook"]);
     const hidden = line!.id!;
     const missing = crypto.randomUUID();
-    const actor = { userId: reader, householdId: household };
+    const actor = { userId: reader, householdId: household, today: "2026-12-13" };
     const answers = async (lineId: string) => {
       const items = [
         { name: "uien en knoflook", recipeIngredientId: lineId },
@@ -381,7 +392,7 @@ describe("lines read through the reader's catalogue", () => {
     const chips = foodsToBuy([line!]);
 
     expect(chips.map((chip) => chip.ingredientId)).toEqual([ui.ingredientId, knoflook!.id]);
-    const actor = { userId: reader, householdId: household };
+    const actor = { userId: reader, householdId: household, today: "2026-12-13" };
     const parts = (
       await groceryParts(
         household,

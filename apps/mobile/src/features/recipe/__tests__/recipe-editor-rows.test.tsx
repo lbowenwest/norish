@@ -134,7 +134,7 @@ vi.mock("@/components/ingredient-icon", () => ({
   IngredientIconSlots: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@/components/fade-edge", () => ({ FadeEdge: () => null }));
-vi.mock("../components/tint", () => ({ SectionCard: ({ children }: Props) => children }));
+vi.mock("../components/section-card", () => ({ SectionCard: ({ children }: Props) => children }));
 vi.mock("../components/editor/detail-cards", () => ({
   NutritionCard: () => null,
   ServingsAndTimeCard: () => null,
@@ -252,6 +252,7 @@ const stored: FullRecipeDTO = {
   originRegion: null,
   provenanceNote: null,
   dishColor: null,
+  siteIcon: null,
   cuisines: [],
   createdAt: at,
   updatedAt: at,

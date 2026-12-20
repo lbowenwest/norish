@@ -21,13 +21,16 @@ import { startNutritionEstimationWorker } from "@norish/queue/nutrition-estimati
 import { startPasteImportWorker } from "@norish/queue/paste-import/worker";
 import { startRecipeImportWorker } from "@norish/queue/recipe-import/worker";
 import { startRecipeProvenanceWorker } from "@norish/queue/recipe-provenance/worker";
-import { closeAllQueues, getQueues, initializeQueues } from "@norish/queue/registry";
+import { closeAllQueues, initializeQueues } from "@norish/queue/registry";
 import { initializeScheduledJobs } from "@norish/queue/scheduled-tasks/producer";
 import { startScheduledTasksWorker } from "@norish/queue/scheduled-tasks/worker";
+import { queueSiteIcons } from "@norish/queue/site-icons/producer";
+import { startSiteIconsWorker } from "@norish/queue/site-icons/worker";
 import { startStoreLookupWorker } from "@norish/queue/store-lookup/worker";
 import { closeBullConnection } from "@norish/queue/valkey/bullmq";
 import { onIngredientsMinted } from "@norish/shared-server/ingredients/minted";
 import { createLogger } from "@norish/shared-server/logger";
+import { onRecipeSourceWritten } from "@norish/shared-server/recipes/source-written";
 
 const log = createLogger("bullmq");
 
@@ -43,8 +46,9 @@ const WORKER_CLOSE_BUDGET_MS = 20_000;
 export async function startWorkers(): Promise<void> {
   log.info("Starting all BullMQ workers...");
 
-  await initializeQueues();
+  const queues = await initializeQueues();
 
+  onRecipeSourceWritten((id) => queueSiteIcons(queues.siteIcons, id));
   startRecipeImportWorker();
   startImageImportWorker();
   startPasteImportWorker();
@@ -62,11 +66,12 @@ export async function startWorkers(): Promise<void> {
   startCaldavSyncWorker();
   startScheduledTasksWorker();
   startStoreLookupWorker();
+  startSiteIconsWorker();
 
   // What an administrator lets AI do to a food someone's action mints, in the background.
   onIngredientsMinted(queueAfterMint);
 
-  await initializeScheduledJobs(getQueues().scheduledTasks);
+  await initializeScheduledJobs(queues.scheduledTasks);
 
   log.info("All BullMQ workers started");
 }
@@ -77,6 +82,7 @@ export async function startWorkers(): Promise<void> {
 export async function stopWorkers(): Promise<void> {
   log.info("Stopping all BullMQ workers...");
 
+  onRecipeSourceWritten(undefined);
   await closeWorkers(WORKER_CLOSE_BUDGET_MS);
   await closeAllQueues();
 

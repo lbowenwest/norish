@@ -303,6 +303,17 @@
             heuristic path.
           </p>
         </li>
+        <li>
+          <a href="ai/0046-on-device-models-sit-outside-the-ai-runtime.md"
+            >ADR-0046 &mdash; On-device models sit outside the AI Runtime</a
+          >
+          <p>
+            The runtime owns every model request the server makes; the iPhone's own model, which
+            reads spoken Pantry adds, makes none and sits outside it. No administrator setting
+            reaches it, the reader switches it off as a Device Preference, and its instructions are
+            code-owned. Rejects server transcription, a Prompt for it, and hiding voice without it.
+          </p>
+        </li>
       </ul>
 
       <h2>Cookbooks</h2>
@@ -407,12 +418,13 @@
             >ADR-0036 &mdash; Nothing about the Pantry is stored on the recipe or the grocery</a
           >
           <p>
-            A Pantry Ingredient is a household fact, and whether a line is in the pantry is worked
-            out on read by ADR-0037's rule: the same food, or a kind of it. It is checked when a
-            recipe is added to the groceries, where stocked lines are shown apart and left off
-            unless ticked, and by the Library filter, never on the list itself. A kept food is on
-            the list while a Grocery of that same food is still to buy. The Pantry has its own
-            router and subscription and no REST endpoint.
+            A Pantry Ingredient is a household fact, an entry of a food with an optional amount and
+            Expiry Date, and whether a line is in the pantry is worked out on read by ADR-0037's
+            rule: an unexpired entry of the same food, or a kind of it. Expired entries stay marked;
+            a food whose last entry is gone has run out and stays greyed. It is checked when a
+            recipe is added to the groceries and by the Library filter, never on the list itself.
+            Nothing counts down or restocks on its own; expiry notifications are local to the phone.
+            The Pantry has its own router and subscription and no REST endpoint.
           </p>
         </li>
         <li>
@@ -464,7 +476,9 @@
           <p>
             A household's catalogue is the seed plus its own foods, spellings and junk marks.
             Resolution, merges and AI never cross households, a household's spelling outranks the
-            seed's for it, and a seed refresh never touches a household's own food.
+            seed's for it, and a seed refresh never touches a household's own food. A Barcode a
+            household taught is its own; Open Food Facts' answer for a code is looked up once, by
+            the server, and shared like the seed.
           </p>
         </li>
       </ul>
@@ -796,11 +810,9 @@
           >
           <p>
             One Dish Colour is extracted server-side from a recipe's primary image and kept on the
-            recipe; the page container scopes it as hue and clamped saturation only, so lightness
-            stays with the reader's theme and contrast is unchanged by construction. Rejects
-            browser-side extraction on render, using the colour directly with luminance-chosen text,
-            and tinting the page while leaving cards neutral. Not a reversal of ADR-0020: a tinted
-            surface is still an opaque object.
+            recipe; the page uses its hue and clamped saturation for the background and chips, while
+            sections use the plain theme surface. Rejects browser-side extraction on render and
+            using the colour directly. Surfaces remain opaque, as ADR-0020 requires.
           </p>
         </li>
       </ul>

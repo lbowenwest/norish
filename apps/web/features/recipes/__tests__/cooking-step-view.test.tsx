@@ -79,7 +79,23 @@ describe("CookingStepView Step Ingredients", () => {
   it("presents the active step's ingredients with resolved amounts", () => {
     renderStep(1);
 
-    expect(screen.getByText("25 ml water")).toBeInTheDocument();
+    // The page's one line: the name until it is opened, then the amount.
+    expect(screen.getByText("water")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    expect(document.querySelector('[data-slot="step-ingredients"]')).toHaveTextContent(
+      "25 ml water"
+    );
+  });
+});
+
+describe("CookingStepView focus", () => {
+  it("keeps the steps around the active one out of reach", () => {
+    renderStep(1);
+
+    expect(screen.getByText("Boil the water.").closest("[inert]")).not.toBeNull();
+    expect(screen.getByText("Serve at once.").closest("[inert]")).not.toBeNull();
+    expect(screen.getByText("Add half the water.").closest("[inert]")).toBeNull();
+    expect(screen.getByTestId("cooking-step-track")).toHaveClass("overflow-clip");
   });
 });
 

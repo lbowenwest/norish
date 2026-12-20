@@ -19,6 +19,7 @@ import { createRecipeWithRefs, updateRecipeWithRefs } from "@norish/db/repositor
 import { getUnits } from "@norish/shared-server/config/server-config-loader";
 import { withUsableRecipeLinks } from "@norish/shared-server/ingredients/recipe-links";
 import { announceRecipeListsChanged } from "@norish/shared-server/realtime/list-changes";
+import { announceSource } from "@norish/shared-server/recipes/source-written";
 import { withSizeInName } from "@norish/shared/lib/ingredient-line";
 import { lineNamesNoFood } from "@norish/shared/lib/ingredient-text";
 import { distinctFoods, joinOf } from "@norish/shared/lib/line-foods";
@@ -173,7 +174,10 @@ export function createResolvedRecipe(
       createRecipeWithRefs(recipeId, userId, resolved, options.entryOptions, options.copy)
   ).then(async (created) => {
     // Its Tags, Cuisines and Categories may be new entries, and count one recipe more.
-    if (created?.status === "inserted") await announceRecipeListsChanged(created.recipeId);
+    if (created?.status === "inserted") {
+      if (payload.url) announceSource(created.recipeId);
+      await announceRecipeListsChanged(created.recipeId);
+    }
 
     return created;
   });
@@ -200,7 +204,10 @@ export function updateResolvedRecipe(
     },
     (resolved) => updateRecipeWithRefs(recipeId, userId, resolved, version, entryOptions)
   ).then(async (updated) => {
-    if (updated.applied) await announceRecipeListsChanged(recipeId);
+    if (updated.applied) {
+      if (payload.url) announceSource(recipeId);
+      await announceRecipeListsChanged(recipeId);
+    }
 
     return updated;
   });

@@ -1,8 +1,10 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
 
 import { dateKey } from "@norish/shared/lib/helpers";
+
+export const ReaderTodayContext = createContext<string | undefined>(undefined);
 
 // The day turns over under a screen left open; once a minute is soon enough to notice.
 function subscribe(onChange: () => void) {
@@ -11,12 +13,14 @@ function subscribe(onChange: () => void) {
   return () => clearInterval(id);
 }
 
-/** The reader's date, `YYYY-MM-DD`, on the device's clock; a hydrating page starts on `serverToday`,
+/** The reader's date, `YYYY-MM-DD`, on the device's clock; a hydrating page starts on the context seed,
  * the server's date for the reader's zone, so a seeded range keys the same query. */
-export function useToday(serverToday?: string): string {
+export function useToday(): string {
+  const seed = use(ReaderTodayContext);
+
   return useSyncExternalStore(
     subscribe,
     () => dateKey(new Date()),
-    () => serverToday ?? dateKey(new Date())
+    () => seed ?? dateKey(new Date())
   );
 }

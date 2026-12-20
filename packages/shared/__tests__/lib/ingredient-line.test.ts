@@ -987,3 +987,71 @@ describe("the parser's own sizes", () => {
     );
   });
 });
+
+describe("a number glued to a word", () => {
+  it.each([
+    ["2-pound chicken", 2],
+    ["400-g can tomatoes", 400],
+    ["1-inch piece ginger", 1],
+  ])("still scales the recipe line %s", (text, amount) => {
+    expect(parseIngredientLine(text, units)?.amount).toBe(amount);
+  });
+
+  it.each([
+    "7up",
+    "7-up",
+    "7-Up cola",
+    "6eggs",
+    "100% juice",
+    "50% vet kaas",
+    "2-persoons lasagne",
+    "4-kaas pizza",
+    "5-spice",
+    "7-up 2",
+  ])("is the typed name %s", (text) => {
+    expect(parseGroceryLine(text, units)).toEqual({ amount: null, unit: null, name: text });
+  });
+
+  it.each([
+    ["2kg rice", 2, "kilogram", "rice"],
+    ["500g bloem", 500, "gram", "bloem"],
+    ["1,5l melk", 1.5, "liter", "melk"],
+    ["2dl room", 2, "deciliter", "room"],
+    ["2x eggs", 2, null, "eggs"],
+    ["2X eggs", 2, null, "eggs"],
+    ["2× eggs", 2, null, "eggs"],
+    ["2 x eggs", 2, null, "eggs"],
+    ["2-3 apples", 3, null, "apples"],
+    ["1-2 el olie", 2, "tablespoon", "olie"],
+    ["1/2 lemon", 0.5, null, "lemon"],
+    ["1½ lemon", 1.5, null, "lemon"],
+    ["2 loaves bread", 2, null, "loaves bread"],
+    ["5 spice powder", 5, null, "spice powder"],
+    ["7 up", 7, null, "up"],
+    ["2 7-up", 2, null, "7-up"],
+    ["6eggs, beaten", 6, null, "eggs, beaten"],
+    ["3cdas azúcar", 3, null, "cdas azúcar"],
+    ["2bananas rijp", 2, null, "bananas rijp"],
+    ["3in1 coffee", 3, null, "in1 coffee"],
+    ["2large eggs", 2, null, "large eggs"],
+    ["2large, brown eggs", 2, null, "large, brown eggs"],
+    ["2-large eggs", 2, null, "-large eggs"],
+    ["1.5-liter soda", 1.5, null, "-liter soda"],
+    ["2-pound chicken", 2, null, "-pound chicken"],
+    ["8-fluid ounce cream", 8, null, "-fluid ounce cream"],
+  ])("leaves the typed line %s as it was", (text, amount, unit, name) => {
+    expect(parseGroceryLine(text, units)).toEqual({ amount, unit, name });
+  });
+
+  it("is the amount of an edited line's own unit, one the map does not know too", () => {
+    const line = { unit: "zak", name: "rijst" };
+    const { bag: _bag, ...withoutBag } = units;
+
+    expect(parseEditedGroceryLine("2zak rijst", line, withoutBag)).toEqual({ ...line, amount: 2 });
+    expect(parseEditedGroceryLine("7up", line, withoutBag)).toEqual({
+      amount: null,
+      unit: null,
+      name: "7up",
+    });
+  });
+});

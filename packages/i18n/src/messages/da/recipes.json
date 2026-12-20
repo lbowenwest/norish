@@ -51,7 +51,8 @@
     "addToCalendar": "Tilføj til kalender",
     "deleteRecipe": "Slet opskrift",
     "recipeOptions": "Opskriftsindstillinger",
-    "pantryCoverage": "{percent} af ingredienserne er hjemme"
+    "pantryCoverage": "{percent} af ingredienserne er hjemme",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Se original opskrift",
@@ -60,9 +61,10 @@
     "showMore": "Vis mere",
     "showLess": "Vis mindre",
     "steps": "Fremgangsmåde",
+    "stepIngredients": "{count, plural, one {# ingrediens} other {# ingredienser}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# vurdering} other {# vurderinger}}",
     "notes": "Noter",
     "addToGroceries": "Tilføj til indkøbsliste",
-    "ratingPrompt": "Hvad syntes du om denne opskrift?",
     "notFound": "Opskrift ikke fundet",
     "offline": "Denne opskrift kræver en forbindelse",
     "notFoundMessage": "Denne opskrift eksisterer ikke, eller du har ikke adgang til at se den.",
@@ -80,7 +82,10 @@
     "increaseServings": "Flere portioner",
     "multiplier": "Faktor",
     "rateStars": "Giv {count} af 5",
-    "stepPhoto": "Trinbillede"
+    "stepPhoto": "Trinbillede",
+    "rating": "Bedømmelse",
+    "info": "Info",
+    "sections": "Opskriftens afsnit"
   },
   "actions": {
     "plan": "Planlæg",
@@ -284,14 +289,13 @@
     "saturatedFat": "heraf mættede fedtsyrer",
     "sugars": "heraf sukkerarter",
     "sodium": "Natrium",
-    "moreNutrients": "Flere næringsstoffer",
-    "fewerNutrients": "Færre næringsstoffer",
+    "details": "Detaljer",
+    "barLabel": "Kalorier fordelt på næringsstoffer: {shares}",
     "starredMayBeHigher": "Ikke alle ingredienser har denne værdi, så værdier med * kan være højere",
     "referenceIntake": "% af det daglige referenceindtag for en voksen ({calories} kcal)",
     "showingPortions": "Viser værdier for {count} {count, plural, one {portion} other {portioner}}",
     "estimated": "Anslået",
     "leftOut": "{count, plural, one {# linje ikke talt med} other {# linjer ikke talt med}}",
-    "leftOutStarred": "{count, plural, one {# linje ikke talt med} other {# linjer ikke talt med}}, så værdier med * kan være højere",
     "estimatedByAI": "anslået af AI",
     "reasons": {
       "seasoning": "krydderi",
@@ -306,8 +310,7 @@
     "decreasePortions": "Færre portioner",
     "increasePortions": "Flere portioner",
     "portions": "{count, plural, one {# portion} other {# portioner}}",
-    "percentOfReference": "{percent} % af {amount}",
-    "percentOfDailyReference": "{percent} % af den daglige reference på {amount}"
+    "percentOfReference": "{percent} % af {amount}"
   },
   "measurementSystem": {
     "label": "Målesystem",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {portion} other {portioner}}"
   },
   "cookingTime": {
-    "title": "Tilberedningstid",
     "prep": "Forberedelse",
     "cook": "Tilberedning",
-    "other": "Anden tid",
-    "total": "I alt"
+    "other": "Anden tid"
   },
   "cookbooks": {
     "addCookbook": "Tilføj kogebog",
@@ -452,13 +453,13 @@
     "panelTitle": "Tilføj til kogebog",
     "newWithRecipe": "Ny kogebog med denne opskrift",
     "noneEditable": "Der er ingen kogebøger, du kan redigere.",
-    "cardTitle": "I kogebøger",
     "removeFromCookbook": "Fjern fra kogebog",
     "noMatchingMembers": "Der er ingen opskrifter i denne kogebog, der matcher dine filtre.",
     "membersLabel": "Opskrifter i denne kogebog",
     "showMore": "Vis flere",
     "willBeCreated": "Oprettes, når du gemmer",
     "manage": "Administrer",
+    "more": "+{count} flere",
     "addRecipes": "Tilføj opskrifter",
     "addRecipesTitle": "Tilføj opskrifter til {title}",
     "searchRecipes": "Søg opskrifter",

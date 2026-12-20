@@ -2,6 +2,7 @@ import "@/global.css";
 import "@/lib/i18n/display-names";
 import "@/lib/i18n/list-format";
 import "@/lib/i18n/plural-rules";
+import "@/lib/i18n/relative-time-format";
 
 import React from "react";
 import { StyleSheet, View } from "react-native";
@@ -18,6 +19,7 @@ import { SheetTouchShield } from "@/components/sheet-touch-shield";
 import { LaunchVersionCheck } from "@/features/auth/components/launch-version-check";
 import { StorageUnavailableScreen } from "@/features/auth/screens/storage-unavailable-screen";
 import { useCalendarWidgets } from "@/features/calendar/hooks/use-calendar-widgets";
+import { usePantryNotifications } from "@/features/groceries/hooks/use-pantry-notifications";
 import { useRecipeTimers } from "@/features/recipe/hooks/use-recipe-timers";
 import { useShareInbox } from "@/features/recipes/hooks/use-share-inbox";
 import { useSignOutBeforeServerChange } from "@/hooks/use-change-server-address";
@@ -32,6 +34,7 @@ import { LocaleSaveScope } from "@/lib/i18n/locale-save-scope";
 import { MobileIntlFallbackProvider } from "@/lib/i18n/mobile-i18n-context";
 import { timedTo } from "@/lib/motion/timed";
 import { ServerAddressContext } from "@/lib/network/server-address";
+import { useNotificationTaps } from "@/lib/notification-taps";
 import { ConnectivityProvider, OfflineController, offlineEngine } from "@/lib/offline/engine";
 import {
   AppearancePreferenceProvider,
@@ -39,6 +42,7 @@ import {
 } from "@/lib/preferences/appearance-preference-context";
 import { useOpenHeldLink } from "@/lib/redirect-link";
 import { TrpcProvider } from "@/lib/trpc/trpc-provider";
+import { useSideBarScreens, WindowInsetsProvider } from "@/lib/window-layout";
 import { FiraCode_400Regular } from "@expo-google-fonts/fira-code/400Regular";
 import { Fraunces_500Medium } from "@expo-google-fonts/fraunces/500Medium";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
@@ -81,13 +85,15 @@ const FONTS = {
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
-      <HeroUINativeProvider>
-        <AppearancePreferenceProvider>
-          <LaunchProvider>
-            <RootLayoutContent />
-          </LaunchProvider>
-        </AppearancePreferenceProvider>
-      </HeroUINativeProvider>
+      <WindowInsetsProvider>
+        <HeroUINativeProvider>
+          <AppearancePreferenceProvider>
+            <LaunchProvider>
+              <RootLayoutContent />
+            </LaunchProvider>
+          </AppearancePreferenceProvider>
+        </HeroUINativeProvider>
+      </WindowInsetsProvider>
     </GestureHandlerRootView>
   );
 }
@@ -255,12 +261,14 @@ function AuthenticatedEffects() {
   useRecipeOutcomesSubscription();
   // What the Share Extension saved while the server was unreachable.
   useShareInbox();
-  // Recipe Timers outlive the screen that started them: they tick, notify and open from here.
+  // Recipe Timers outlive the screen that started them: they tick and notify from here.
   useRecipeTimers();
+  useNotificationTaps();
   useRecipeListSubscription();
   useRatingsSubscription();
   useCookbooksSubscription();
   usePantrySubscription();
+  usePantryNotifications();
   useCalendarSubscription();
   useSharedPlanSubscription();
   // The Home Screen widgets show only what the app hands them while it runs.
@@ -282,6 +290,7 @@ const FIT_SHEETS = [
 
 function RootStack({ signedIn }: { signedIn: boolean }) {
   const sheetExit = useSheetExit();
+  const sideBarScreens = useSideBarScreens();
 
   return (
     <Stack
@@ -292,7 +301,7 @@ function RootStack({ signedIn }: { signedIn: boolean }) {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="share" />
-        <Stack.Screen name="recipe/new" options={EDITOR_OPTIONS} />
+        <Stack.Screen name="recipe/new" options={{ ...EDITOR_OPTIONS, ...sideBarScreens.padded }} />
         <Stack.Screen name="editor-choice" options={SEARCH_SHEET_OPTIONS} />
         {FIT_SHEETS.map((name) => (
           <Stack.Screen key={name} name={name} options={FIT_SHEET_OPTIONS} />

@@ -14,6 +14,14 @@ import { useTabScroll } from "../../../../__tests__/mocks/use-tab-scroll";
 const sent = vi.hoisted(() => vi.fn((_path: string, _input: unknown) => new Promise(() => {})));
 const view = vi.hoisted(() => ({ mode: "store" }));
 
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() => [402, 874, 0])
+);
+
+vi.mock("@/components/side-bar-items", () => ({
+  PageActionBarItem: () => null,
+  useTimerBarItems: () => [],
+}));
 vi.mock("@norish/shared-react/trpc", () => {
   const procedure = (path: string) => ({
     queryKey: () => [path],
@@ -145,7 +153,9 @@ vi.mock("../components/grocery-sheet", async () => {
 vi.mock("@/components/sheet", () => ({ Sheet: () => null, SheetBody: () => null }));
 vi.mock("react-native-reanimated", () => import("../../../../__tests__/mocks/reanimated"));
 vi.mock("react-native-worklets", () => ({ scheduleOnRN: () => {} }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock(
   "@/components/tab-list-marker",
   () => import("../../../../__tests__/mocks/tab-list-marker")
@@ -154,7 +164,7 @@ vi.mock("heroui-native", () => ({ useThemeColor: () => ["grey"], Skeleton: () =>
 vi.mock("uniwind", () => ({ useCSSVariable: () => "grey" }));
 vi.mock("@expo/vector-icons/Ionicons", () => ({ default: () => null }));
 vi.mock("@/lib/haptics", () => ({ lightImpact: () => {} }));
-vi.mock("@/lib/home-indicator", () => ({ homeIndicator: 0 }));
+vi.mock("@/lib/home-indicator", () => ({ useHomeIndicator: () => 0 }));
 vi.mock("@/hooks/use-resolved-color-scheme", () => ({ useResolvedColorScheme: () => "light" }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
@@ -220,6 +230,8 @@ const state = {
   setCollapsed: vi.fn(),
   openGroups: new Set<string>(),
   setOpenGroups: vi.fn(),
+  placement: new Map(),
+  setPlacement: vi.fn(),
 };
 const scroll = useTabScroll();
 

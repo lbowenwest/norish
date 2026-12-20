@@ -1,11 +1,11 @@
 import React, { useEffect, useEffectEvent, useState } from "react";
-import { Pressable, useWindowDimensions } from "react-native";
+import { Pressable } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TimerGlance, useTimersLabel } from "@/components/timer-glance";
 import { lightImpact } from "@/lib/haptics";
 import { useFadeTo } from "@/lib/motion/fade-to";
 import { NATIVE_SPRING } from "@/lib/motion/native-spring";
+import { useWindowInsets, useWindowSize } from "@/lib/window-layout";
 import { Host, HStack, Rectangle, RNHostView } from "@expo/ui/swift-ui";
 import {
   Animation,
@@ -23,9 +23,8 @@ import { useIntl } from "react-intl";
 import { timerGlance, useTimerStore } from "@norish/shared-react/recipes/timers";
 
 import { MORPH, useMorphFrame } from "../hooks/use-morph-frame";
-import { AllTimers } from "./timer-list";
+import { AllTimers, LIST_RADIUS } from "./timer-list";
 
-const LIST_RADIUS = 26;
 // The rows are gone before the glass starts to shrink past them.
 const SHRINK = NATIVE_SPRING.delay(MORPH.hide / 1000);
 // Reduce Motion: the glass takes its size in one step, after the rows have faded on a close.
@@ -65,8 +64,8 @@ export function TimerPill({
   const label = useTimersLabel(timers);
   // Under Reduce Motion the glass steps back once the rows have faded, with nothing to wait out.
   const { large, drawn } = useMorphFrame(open, reduceMotion ? MORPH.hide : undefined);
-  const { height: screenHeight } = useWindowDimensions();
-  const { top } = useSafeAreaInsets();
+  const { height: screenHeight } = useWindowSize();
+  const { top } = useWindowInsets();
   const [pillWidth, setPillWidth] = useState(0);
   const [listHeight, setListHeight] = useState(0);
   // Hidden from the tap until the small host is back, so no copy of it shows while the host moves.

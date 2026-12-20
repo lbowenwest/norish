@@ -8,10 +8,11 @@ const pantry = vi.hoisted(() => ({
   items: [] as { id: string; ingredientId: string; name: string; localeNames: object }[],
   isRead: true,
   isUnavailable: false,
+  window: [402, 874, 0] as [number, number, number],
 }));
 
 vi.mock("@/hooks/use-token-color", () => ({ useTokenColor: () => undefined }));
-vi.mock("@/lib/home-indicator", () => ({ homeIndicator: 0 }));
+vi.mock("@/lib/home-indicator", () => ({ useHomeIndicator: () => 0 }));
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const box = ({ children, testID }: { children?: React.ReactNode; testID?: string }) =>
@@ -20,6 +21,7 @@ vi.mock("react-native", async () => {
   return {
     Text: ({ children, testID }: { children?: React.ReactNode; testID?: string }) =>
       createElement("span", { "data-testid": testID }, children),
+    useWindowDimensions: () => ({ fontScale: 1, width: 402, height: 874 }),
     View: box,
     Pressable: box,
     TextInput: () => null,
@@ -28,15 +30,17 @@ vi.mock("react-native", async () => {
       renderItem,
       ListEmptyComponent,
       ListHeaderComponent,
+      style,
     }: {
       data: unknown[];
       renderItem: (info: { item: unknown }) => React.ReactNode;
       ListEmptyComponent: React.ReactNode;
       ListHeaderComponent: React.ReactNode;
+      style?: React.CSSProperties;
     }) =>
       createElement(
         "div",
-        null,
+        { "data-testid": "list", style },
         ListHeaderComponent,
         data.length === 0 ? ListEmptyComponent : data.map((item) => renderItem({ item }))
       ),
@@ -47,7 +51,7 @@ vi.mock(
   () => import("../../../../__tests__/mocks/tab-list-marker")
 );
 vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 vi.mock("@/lib/haptics", () => ({ successNotification: () => {} }));
 vi.mock("@/components/sheet-search-field", () => ({ SheetSearchField: () => null }));
@@ -64,12 +68,25 @@ vi.mock("react-native-reanimated", async () => {
 vi.mock("@/hooks/use-accent-text-color", () => ({ useAccentTextColor: () => "#000" }));
 vi.mock("@expo/vector-icons/Ionicons", () => ({ default: () => null }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useQueryClient: () => ({}),
+}));
 vi.mock("heroui-native", () => ({
   Skeleton: () => <i>skeleton</i>,
   useThemeColor: () => ["#000", "#000"],
 }));
 vi.mock("react-intl", () => ({
   useIntl: () => ({ locale: "en", formatMessage: ({ id }: { id: string }) => id }),
+}));
+vi.mock("@/lib/window-layout", async () =>
+  (await import("../../../../__tests__/mocks/window-layout")).windowAt(() => pantry.window)
+);
+vi.mock("@/components/on-the-list-chip", () => ({ OnTheListChip: () => null }));
+vi.mock("@/components/icon-button", () => ({ IconButton: () => null }));
+vi.mock("@/components/pill-button", () => ({ PillButton: () => null }));
+vi.mock("@/hooks/use-pantry-stock-text", () => ({
+  usePantryStockText: () => ({ card: () => ({ stock: "", expiry: null }), spoken: () => "" }),
 }));
 vi.mock("@/components/card-slice", () => ({
   CardSlice: ({ children }: { children: React.ReactNode }) => children,
@@ -90,9 +107,12 @@ vi.mock("@norish/shared-react/platform", () => ({
 vi.mock("@norish/shared-react/ingredients", () => ({
   useIngredientIcons: () => undefined,
 }));
-vi.mock("@norish/shared-react/groceries", () => ({
-  isUnsyncedPantryItem: () => false,
+vi.mock("../../../../../../packages/shared-react/src/groceries/use-groceries-query", () => ({
   useOnTheList: () => [],
+}));
+vi.mock("@norish/shared-react/groceries", async () => ({
+  // @boundaries-ignore the hook the barrel hides, over the list this file mocks by path
+  ...(await import("../../../../../../packages/shared-react/src/groceries/use-pantry-foods")),
   usePantryField: () => ({
     draft: "",
     setDraft: vi.fn(),
@@ -116,6 +136,7 @@ describe("the Pantry section's first frame", () => {
     pantry.items = [];
     pantry.isRead = true;
     pantry.isUnavailable = false;
+    pantry.window = [402, 874, 0];
   });
 
   it("shows the empty state once the Pantry was read and holds nothing", () => {
@@ -146,5 +167,15 @@ describe("the Pantry section's first frame", () => {
     render(<Pantry />);
 
     expect(screen.queryByText("Salt")).not.toBeNull();
+  });
+
+  it("reaches to the side bar on an unfolded Duo, so the field ends where the cards do", () => {
+    const end = () => screen.getByTestId("list").style.marginRight;
+    const { rerender } = render(<Pantry />);
+
+    expect(end()).toBe("0px");
+    pantry.window = [951, 678, 84];
+    rerender(<Pantry />);
+    expect(end()).toBe("-20px");
   });
 });

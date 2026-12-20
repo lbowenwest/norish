@@ -1,5 +1,7 @@
 import z from "zod";
 
+import { DateStringSchema } from "@norish/shared/lib/validation/schemas";
+
 import { clientMintedId } from "./common";
 import { RecipeDashboardSchema, RecipeListInputSchema, SUGGEST_TEXT_MAX } from "./recipe";
 
@@ -96,10 +98,13 @@ export const CookbookForRecipeInputSchema = z.object({
   recipeId: z.uuid(),
 });
 
-const PantryOnlySchema = z
-  .boolean()
-  .default(false)
-  .describe("Restrict to recipes the household's Pantry covers every food of. Recipes only.");
+const pantryFields = {
+  today: DateStringSchema.optional(),
+  pantryOnly: z
+    .boolean()
+    .default(false)
+    .describe("Recipes with ingredients at home, ordered by expiry score and then share."),
+};
 
 /**
  * A cookbook's members, read through the recipe list's own input so the page
@@ -111,7 +116,7 @@ export const CookbookRecipesInputSchema = RecipeListInputSchema.extend({
     .boolean()
     .default(false)
     .describe("Restrict to the caller's favourites, as the Library's own list does."),
-  pantryOnly: PantryOnlySchema,
+  ...pantryFields,
 });
 
 export const CookbookUpdateInputSchema = z
@@ -226,7 +231,7 @@ export const LibraryListInputSchema = RecipeListInputSchema.extend({
     .boolean()
     .default(false)
     .describe("Restrict to the caller's favourites. Recipes only."),
-  pantryOnly: PantryOnlySchema,
+  ...pantryFields,
   ingredientIds: z
     .array(z.uuid())
     .max(MAX_FILTER_INGREDIENTS)

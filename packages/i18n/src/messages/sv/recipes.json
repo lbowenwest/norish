@@ -51,7 +51,8 @@
     "addToCalendar": "Lägg till i kalendern",
     "deleteRecipe": "Ta bort recept",
     "recipeOptions": "Receptalternativ",
-    "pantryCoverage": "{percent} av ingredienserna hemma"
+    "pantryCoverage": "{percent} av ingredienserna hemma",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Visa originalrecept",
@@ -60,9 +61,10 @@
     "showMore": "Visa mer",
     "showLess": "Visa mindre",
     "steps": "Steg",
+    "stepIngredients": "{count, plural, one {# ingrediens} other {# ingredienser}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# betyg} other {# betyg}}",
     "notes": "Anteckningar",
     "addToGroceries": "Lägg till i inköpslistan",
-    "ratingPrompt": "Vad tyckte du om det här receptet?",
     "notFound": "Receptet hittades inte",
     "offline": "Det här receptet kräver en anslutning",
     "notFoundMessage": "Det här receptet finns inte, eller så har du inte behörighet att visa det.",
@@ -80,7 +82,10 @@
     "increaseServings": "Fler portioner",
     "multiplier": "Faktor",
     "rateStars": "Betygsätt {count} av 5",
-    "stepPhoto": "Stegbild"
+    "stepPhoto": "Stegbild",
+    "rating": "Betyg",
+    "info": "Info",
+    "sections": "Receptets delar"
   },
   "actions": {
     "plan": "Planera",
@@ -284,14 +289,13 @@
     "saturatedFat": "varav mättat fett",
     "sugars": "varav sockerarter",
     "sodium": "Natrium",
-    "moreNutrients": "Fler näringsämnen",
-    "fewerNutrients": "Färre näringsämnen",
+    "details": "Detaljer",
+    "barLabel": "Kalorier per näringsämne: {shares}",
     "starredMayBeHigher": "Alla ingredienser har inte detta värde, så värden med * kan vara högre",
     "referenceIntake": "% av det dagliga referensintaget för en vuxen ({calories} kcal)",
     "showingPortions": "Visar värden för {count} {count, plural, one {portion} other {portioner}}",
     "estimated": "Uppskattat",
     "leftOut": "{count, plural, one {# rad ej medräknad} other {# rader ej medräknade}}",
-    "leftOutStarred": "{count, plural, one {# rad ej medräknad} other {# rader ej medräknade}}, så värden med * kan vara högre",
     "estimatedByAI": "uppskattat av AI",
     "reasons": {
       "seasoning": "krydda",
@@ -306,8 +310,7 @@
     "decreasePortions": "Färre portioner",
     "increasePortions": "Fler portioner",
     "portions": "{count, plural, one {# portion} other {# portioner}}",
-    "percentOfReference": "{percent} % av {amount}",
-    "percentOfDailyReference": "{percent} % av dagligt referensvärde på {amount}"
+    "percentOfReference": "{percent} % av {amount}"
   },
   "measurementSystem": {
     "label": "Måttsystem",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {portion} other {portioner}}"
   },
   "cookingTime": {
-    "title": "Tillagningstid",
     "prep": "Förberedelse",
     "cook": "Tillagning",
-    "other": "Övrig tid",
-    "total": "Totalt"
+    "other": "Övrig tid"
   },
   "cookbooks": {
     "addCookbook": "Lägg till kokbok",
@@ -452,13 +453,13 @@
     "panelTitle": "Lägg till i kokbok",
     "newWithRecipe": "Ny kokbok med det här receptet",
     "noneEditable": "Det finns inga kokböcker du kan redigera ännu.",
-    "cardTitle": "I kokböcker",
     "removeFromCookbook": "Ta bort från kokbok",
     "noMatchingMembers": "Inga recept i den här kokboken matchar dina filter.",
     "membersLabel": "Recept i den här kokboken",
     "showMore": "Visa fler",
     "willBeCreated": "Skapas när du sparar",
     "manage": "Hantera",
+    "more": "+{count} till",
     "addRecipes": "Lägg till recept",
     "addRecipesTitle": "Lägg till recept i {title}",
     "searchRecipes": "Sök efter recept",

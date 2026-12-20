@@ -51,7 +51,8 @@
     "addToCalendar": "Додати в календар",
     "deleteRecipe": "Видалити рецепт",
     "recipeOptions": "Параметри рецепта",
-    "pantryCoverage": "{percent} інгредієнтів вдома"
+    "pantryCoverage": "{percent} інгредієнтів вдома",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Переглянути оригінальний рецепт",
@@ -60,9 +61,10 @@
     "showMore": "Показати більше",
     "showLess": "Показати менше",
     "steps": "Кроки",
+    "stepIngredients": "{count, plural, one {# інгредієнт} few {# інгредієнти} many {# інгредієнтів} other {# інгредієнта}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# оцінка} few {# оцінки} many {# оцінок} other {# оцінки}}",
     "notes": "Нотатки",
     "addToGroceries": "Додати до покупок",
-    "ratingPrompt": "Як вам цей рецепт?",
     "notFound": "Рецепт не знайдено",
     "offline": "Для цього рецепта потрібне з’єднання",
     "notFoundMessage": "Цього рецепта не існує або у вас немає дозволу на його перегляд.",
@@ -80,7 +82,10 @@
     "increaseServings": "Більше порцій",
     "multiplier": "Множник",
     "rateStars": "Оцінити на {count} із 5",
-    "stepPhoto": "Фото кроку"
+    "stepPhoto": "Фото кроку",
+    "rating": "Оцінка",
+    "info": "Інфо",
+    "sections": "Розділи рецепта"
   },
   "actions": {
     "plan": "Запланувати",
@@ -284,14 +289,13 @@
     "saturatedFat": "у т. ч. насичені жири",
     "sugars": "у т. ч. цукри",
     "sodium": "Натрій",
-    "moreNutrients": "Більше поживних речовин",
-    "fewerNutrients": "Менше поживних речовин",
+    "details": "Докладніше",
+    "barLabel": "Калорії за поживними речовинами: {shares}",
     "starredMayBeHigher": "Не всі інгредієнти мають це значення, тому значення із * можуть бути вищими",
     "referenceIntake": "% від добової референтної норми для дорослого ({calories} kcal)",
     "showingPortions": "Значення для {count} {count, plural, one {порції} few {порцій} many {порцій} other {порції}}",
     "estimated": "Оцінка",
     "leftOut": "{count, plural, one {# рядок не враховано} few {# рядки не враховано} many {# рядків не враховано} other {# рядка не враховано}}",
-    "leftOutStarred": "{count, plural, one {# рядок не враховано} few {# рядки не враховано} many {# рядків не враховано} other {# рядка не враховано}}, тому значення із * можуть бути вищими",
     "estimatedByAI": "оцінено ШІ",
     "reasons": {
       "seasoning": "приправа",
@@ -306,8 +310,7 @@
     "decreasePortions": "Менше порцій",
     "increasePortions": "Більше порцій",
     "portions": "{count, plural, one {# порція} few {# порції} many {# порцій} other {# порції}}",
-    "percentOfReference": "{percent}% від {amount}",
-    "percentOfDailyReference": "{percent}% від добової норми {amount}"
+    "percentOfReference": "{percent}% від {amount}"
   },
   "measurementSystem": {
     "label": "Система мір",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {порція} few {порції} many {порцій} other {порції}}"
   },
   "cookingTime": {
-    "title": "Час приготування",
     "prep": "Підготовка",
     "cook": "Приготування",
-    "other": "Інший час",
-    "total": "Загалом"
+    "other": "Інший час"
   },
   "cookbooks": {
     "addCookbook": "Додати кулінарну книгу",
@@ -452,13 +453,13 @@
     "panelTitle": "Додати до кулінарної книги",
     "newWithRecipe": "Нова кулінарна книга з цим рецептом",
     "noneEditable": "Поки немає кулінарних книг, які ви можете редагувати.",
-    "cardTitle": "У кулінарних книгах",
     "removeFromCookbook": "Прибрати з кулінарної книги",
     "noMatchingMembers": "Жоден рецепт у цій кулінарній книзі не відповідає вашим фільтрам.",
     "membersLabel": "Рецепти в цій кулінарній книзі",
     "showMore": "Показати більше",
     "willBeCreated": "Буде створено після збереження",
     "manage": "Керувати",
+    "more": "+{count} ще",
     "addRecipes": "Додати рецепти",
     "addRecipesTitle": "Додати рецепти до {title}",
     "searchRecipes": "Шукати рецепти",

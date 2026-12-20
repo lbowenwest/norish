@@ -52,6 +52,10 @@ export const DevicePreferencesSchema = z.object({
   recipePageColor: z.enum(RECIPE_PAGE_COLORS).catch("dish"),
   todaySectionVisibility: z.enum(TODAY_SECTION_VISIBILITIES).catch("always"),
   recipeViewMode: z.enum(RECIPE_VIEW_MODES).catch("grid"),
+  /** The Pantry's notifications the day before something expires (iPhone app only). */
+  pantryExpiryNotifications: z.boolean().catch(true),
+  /** Speaking to the Pantry is read again by the iPhone's own model (iPhone app only). */
+  pantryOnDeviceModel: z.boolean().catch(true),
 });
 
 export type DevicePreferences = z.output<typeof DevicePreferencesSchema>;

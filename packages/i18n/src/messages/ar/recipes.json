@@ -51,7 +51,8 @@
     "addToCalendar": "إضافة إلى التقويم",
     "deleteRecipe": "حذف الوصفة",
     "recipeOptions": "خيارات الوصفة",
-    "pantryCoverage": "{percent} من المكوّنات متوفرة في المنزل"
+    "pantryCoverage": "{percent} من المكوّنات متوفرة في المنزل",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "عرض الوصفة الأصلية",
@@ -60,9 +61,10 @@
     "showMore": "عرض المزيد",
     "showLess": "عرض أقل",
     "steps": "الخطوات",
+    "stepIngredients": "{count, plural, one {مكوّن واحد} two {مكوّنان} few {# مكوّنات} many {# مكوّنًا} other {# مكوّن}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, zero {# تقييم} one {تقييم واحد} two {تقييمان} few {# تقييمات} many {# تقييمًا} other {# تقييم}}",
     "notes": "ملاحظات",
     "addToGroceries": "إضافة إلى المشتريات",
-    "ratingPrompt": "ما رأيك في هذه الوصفة؟",
     "notFound": "الوصفة غير موجودة",
     "offline": "تحتاج هذه الوصفة إلى اتصال",
     "notFoundMessage": "هذه الوصفة غير موجودة أو ليست لديك صلاحية لعرضها.",
@@ -80,7 +82,10 @@
     "increaseServings": "حصص أكثر",
     "multiplier": "المضاعف",
     "rateStars": "قيّم {count} من 5",
-    "stepPhoto": "صورة الخطوة"
+    "stepPhoto": "صورة الخطوة",
+    "rating": "التقييم",
+    "info": "معلومات",
+    "sections": "أقسام الوصفة"
   },
   "actions": {
     "plan": "تخطيط",
@@ -284,14 +289,13 @@
     "saturatedFat": "منها دهون مشبعة",
     "sugars": "منها سكريات",
     "sodium": "صوديوم",
-    "moreNutrients": "مزيد من العناصر الغذائية",
-    "fewerNutrients": "عناصر غذائية أقل",
+    "details": "التفاصيل",
+    "barLabel": "السعرات حسب العناصر الغذائية: {shares}",
     "starredMayBeHigher": "ليست كل المكونات لها هذه القيمة، لذا قد تكون القيم المميزة بـ * أعلى",
     "referenceIntake": "% من الكمية اليومية المرجعية للبالغين ({calories} kcal)",
     "showingPortions": "القيم معروضة لـ {count, plural, one {حصة واحدة} two {حصتين} few {# حصص} many {# حصة} other {# حصة}}",
     "estimated": "تقديري",
     "leftOut": "{count, plural, one {سطر واحد لم يُحتسب} two {سطران لم يُحتسبا} few {# أسطر لم تُحتسب} many {# سطرًا لم يُحتسب} other {# سطر لم يُحتسب}}",
-    "leftOutStarred": "{count, plural, one {سطر واحد لم يُحتسب} two {سطران لم يُحتسبا} few {# أسطر لم تُحتسب} many {# سطرًا لم يُحتسب} other {# سطر لم يُحتسب}}، لذا قد تكون القيم المميزة بـ * أعلى",
     "estimatedByAI": "مقدّر بالذكاء الاصطناعي",
     "reasons": {
       "seasoning": "بهارات",
@@ -306,8 +310,7 @@
     "decreasePortions": "حصص أقل",
     "increasePortions": "حصص أكثر",
     "portions": "{count, plural, one {# حصة} two {# حصتان} few {# حصص} many {# حصة} other {# حصة}}",
-    "percentOfReference": "{percent}% من {amount}",
-    "percentOfDailyReference": "{percent}% من المرجع اليومي {amount}"
+    "percentOfReference": "{percent}% من {amount}"
   },
   "measurementSystem": {
     "label": "نظام القياس",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {حصة} two {حصتان} few {حصص} many {حصة} other {حصة}}"
   },
   "cookingTime": {
-    "title": "وقت الطبخ",
     "prep": "التحضير",
     "cook": "الطبخ",
-    "other": "وقت آخر",
-    "total": "المجموع"
+    "other": "وقت آخر"
   },
   "cookbooks": {
     "addCookbook": "إضافة كتاب طبخ",
@@ -452,13 +453,13 @@
     "panelTitle": "إضافة إلى كتاب طبخ",
     "newWithRecipe": "كتاب طبخ جديد يحتوي هذه الوصفة",
     "noneEditable": "لا توجد كتب طبخ يمكنك تعديلها بعد.",
-    "cardTitle": "في كتب الطبخ",
     "removeFromCookbook": "إزالة من كتاب الطبخ",
     "noMatchingMembers": "لا توجد وصفات في هذا الكتاب تطابق عوامل التصفية.",
     "membersLabel": "الوصفات في هذا الكتاب",
     "showMore": "عرض المزيد",
     "willBeCreated": "سيُنشأ عند الحفظ",
     "manage": "إدارة",
+    "more": "{count, plural, zero {+# أخرى} one {+# آخر} two {+# آخران} few {+# أخرى} many {+# آخر} other {+# آخر}}",
     "addRecipes": "إضافة وصفات",
     "addRecipesTitle": "إضافة وصفات إلى {title}",
     "searchRecipes": "البحث عن وصفات",

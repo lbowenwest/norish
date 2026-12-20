@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
@@ -16,13 +16,16 @@ export function FadeEdge({
   solidFraction?: number;
 }) {
   const id = `fade-${edge}`;
+  const [size, setSize] = useState("");
 
   return (
     <View
       pointerEvents="none"
       style={{ position: "absolute", left: 0, right: 0, height, [edge]: 0 }}
+      onLayout={({ nativeEvent: { layout } }) => setSize(`${layout.width}x${layout.height}`)}
     >
-      <Svg height="100%" width="100%">
+      {/* Drawn anew whenever its own size changes: the gradient keeps the size it first drew at. */}
+      <Svg key={size} height="100%" width="100%">
         <Defs>
           <LinearGradient
             id={id}

@@ -4,6 +4,7 @@ import {
   accessoryPlan,
   accessoryScreen,
   shellTab,
+  showsAccessory,
   tabPage,
 } from "@/features/shell/utils/accessory-plan";
 import { useAccentTextColor } from "@/hooks/use-accent-text-color";
@@ -13,6 +14,7 @@ import { useShownRecipe } from "@/lib/shown-recipe";
 import { TabAccessoryPlacementProbe } from "@/lib/tab-accessory-placement";
 import { useTabBarHidden } from "@/lib/tab-bar-visibility";
 import { cookbookIdOf, recipeIdOf, TAB_ROUTES } from "@/lib/tab-routes";
+import { useWindowLayout } from "@/lib/window-layout";
 import { usePathname, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useIntl } from "react-intl";
@@ -31,6 +33,8 @@ export function ShellTabs() {
   const accent = useAccentTextColor();
   const path = usePathname();
   const hidden = useTabBarHidden();
+  // On a side-bar window each page draws the action and timer as bar items, not the accessory.
+  const { barItems } = useWindowLayout();
   const hasTimers = useTimerStore((state) => state.timers.length > 0);
   // A root sheet (the timers, Add recipe, the editor) is outside the tabs, over the page it opened on.
   const segments = useSegments();
@@ -51,12 +55,11 @@ export function ShellTabs() {
   const lens = useLibraryLens();
   const groceries = useGroceriesSection();
   const { recipe } = useRecipeQuery(shown);
-  // A loading or missing recipe keeps the last other screen's action.
   const screen = accessoryScreen(
     page,
     recipeId,
     lastNonRecipePath,
-    recipe ? shown : null,
+    shown === null ? null : { id: shown, recipe },
     inSearch
   );
   const { cookbook } = useCookbookQuery(cookbookIdOf(screen.path) ?? "");
@@ -92,14 +95,15 @@ export function ShellTabs() {
       minimizeBehavior={tab === barTab ? "onScrollDown" : "never"}
       tintColor={accent}
     >
-      {hidden || (!plan.add && !hasTimers) ? null : (
+      {showsAccessory(plan, hidden, barItems) ? (
         <NativeTabs.BottomAccessory>
           <ShellAccessory plan={plan} />
           {/* Rendered twice (a regular and an inline copy), both in the one accessory: each reads its
            * shared trait, so the two report the same placement together. */}
           <TabAccessoryPlacementProbe />
         </NativeTabs.BottomAccessory>
-      )}
+      ) : null}
+      {/* Recipes and Search: else a page that asks for no inset, a recipe's, starts under the header. */}
       <NativeTabs.Trigger disableAutomaticContentInsets name="(recipes)" testID="tab-recipes">
         <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
         <NativeTabs.Trigger.Label>
@@ -118,7 +122,12 @@ export function ShellTabs() {
           {intl.formatMessage({ id: "navbar.nav.calendar" })}
         </NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(search)" role="search" testID="tab-search">
+      <NativeTabs.Trigger
+        disableAutomaticContentInsets
+        name="(search)"
+        role="search"
+        testID="tab-search"
+      >
         <NativeTabs.Trigger.Label>
           {intl.formatMessage({ id: "common.actions.search" })}
         </NativeTabs.Trigger.Label>

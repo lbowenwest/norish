@@ -3,7 +3,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { settleLanding } from "@/components/calendar/land-on-day";
 import { PlannedItemContent } from "@/components/calendar/planned-item-content";
-import { useReaderToday } from "@/components/reader-today";
 import { CalendarSkeletonDesktop } from "@/features/calendar/components/skeleton/calendar-skeleton";
 import { useCalendarDnd } from "@/features/calendar/hooks/use-calendar-dnd";
 import { useTimelineScroll } from "@/features/calendar/hooks/use-timeline-scroll";
@@ -16,6 +15,7 @@ import { useWindowSize } from "usehooks-ts";
 import type { CalendarEntry } from "@norish/shared-react/calendar";
 import type { PlannedItemFromQuery, Slot } from "@norish/shared/contracts";
 import { useCalendarRangeQuery, usePlanRights, usePlanSwitch } from "@norish/shared-react/calendar";
+import { useToday } from "@norish/shared-react/reader";
 import { dateKey, eachDayOfInterval, parseDateKey } from "@norish/shared/lib/helpers";
 
 import { DesktopDayCard } from "./desktop-day-card";
@@ -105,7 +105,7 @@ export function DesktopTimeline({
   );
 
   // Today tracking
-  const todayKey = useReaderToday();
+  const todayKey = useToday();
   // A day's row, or -1 when the day is outside the range.
   const rowOf = (key: string) => {
     const dayIndex = allDays.findIndex((d) => dateKey(d) === key);
@@ -141,7 +141,8 @@ export function DesktopTimeline({
     isLoading,
     isGrowing,
     grow,
-    growEdge: { past: 1, future: 2 },
+    // Past 0: opened on a Monday the timeline draws from its second row, which is no approach.
+    growEdge: { past: 0, future: 2 },
     todayBuffer: { past: 1, future: 1 },
   });
 

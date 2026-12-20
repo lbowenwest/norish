@@ -70,7 +70,13 @@ export { useShareLink, useShareLinkUrl } from "./use-share-link";
 export { useSharePublicConfigQuery } from "./use-share-public-config-query";
 export { useSharedCopy, type CopySource, type SharedCopy } from "./use-shared-copy";
 export { useSharedViewQuery } from "./use-shared-view-query";
+export { useShownCookbooks } from "./use-shown-cookbooks";
 export { useWorkedOutNutrition } from "./use-worked-out-nutrition";
+export {
+  hasNutrition,
+  recipeSectionContent,
+  usePageSectionContent,
+} from "./use-page-section-content";
 export { useLineReadings } from "./use-line-readings";
 export { useCookbookAddRecipes } from "./use-cookbook-add-recipes";
 export { useNewCookbook } from "./use-new-cookbook";
@@ -205,3 +211,40 @@ export {
 } from "./recipe-editor-rows";
 export { useIngredientLinesChange, useIngredientRows } from "./use-ingredient-lines-change";
 export { useRecipeEditorForm } from "./use-recipe-editor-form";
+export {
+  collapsedStepIngredients,
+  nutritionBarSegments,
+  nutritionDetails,
+  nutritionShown,
+  nutritionValues,
+  recipeTimes,
+  stepIngredientItems,
+  type NutritionBarSegment,
+  type NutritionDetailRow,
+  type NutritionFigures,
+  type TimePart,
+} from "./section-display";
+export { drawnSegments, splitLabelMargins } from "./split-bar";
+export { fittedNameCount, stepLineWidth } from "./fitted-line";
+export { ratingSummary } from "./rating-summary";
+export {
+  recipeTabs,
+  type RecipeField,
+  type RecipeSection,
+  type RecipeTab,
+  type RecipeTabKey,
+  type RecipeTabSection,
+} from "./recipe-tabs";
+export { SWIPE_SLOP, swipedTo, swipeDrawn, swipeNeighbour } from "./tab-swipe";
+export { keptTabHeight } from "./kept-tab-height";
+export { useRecipeTabs } from "./use-recipe-tabs";
+export {
+  classificationValues,
+  creditValues,
+  filledFields,
+  originValues,
+  type LabelledField,
+} from "./info-fields";
+export { useCreditImage } from "./use-credit-image";
+export { usePickedTab } from "./use-picked-tab";
+export { hasRowHairline } from "./row-hairline";

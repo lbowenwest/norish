@@ -20,6 +20,7 @@ import {
   CookbookSummarySchema,
   RecipeListResultSchema,
 } from "@norish/shared/contracts/zod";
+import { readerToday } from "@norish/shared/lib/reader-today";
 
 import { authedProcedure, viewerOf } from "../../middleware";
 import { router } from "../../trpc";
@@ -133,7 +134,7 @@ const recipes = authedProcedure
       {
         cookbookId: input.cookbookId,
         favoritesOnly: input.favoritesOnly,
-        pantryOnly: input.pantryOnly,
+        pantryToday: input.pantryOnly ? readerToday(ctx.readerTimeZone, input.today) : undefined,
         lineReadings: input.pantryOnly
           ? await lineReadingsOf(ctx.householdId, { of: "cookbook", id: input.cookbookId })
           : undefined,

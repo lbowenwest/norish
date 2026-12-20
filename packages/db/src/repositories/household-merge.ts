@@ -7,6 +7,7 @@ import type { DbTransaction } from "@norish/db/drizzle";
 import {
   archivedGroceries,
   groceries,
+  householdBarcodes,
   ingredientNutritionCorrections,
   ingredientStorePreferences,
   pantryIngredients,
@@ -17,6 +18,7 @@ import {
 
 import { mergeHouseholdCatalogueTx } from "./household-catalogue";
 import { mergeHouseholdEntriesTx } from "./list-entries";
+import { movePantryRowsByConditionTx } from "./pantry";
 
 const qb = new QueryBuilder();
 
@@ -25,18 +27,19 @@ const MOVED_WHOLE = [groceries, archivedGroceries, recurringGroceries, plannedIt
 
 /** One per household and food: where both hold one, the joined household's stays, as its members
  * set it and see it; the joiner's goes. */
-const ONE_PER_FOOD = [
-  pantryIngredients,
-  ingredientNutritionCorrections,
-  ingredientStorePreferences,
-] as const;
+const ONE_PER_FOOD = [ingredientNutritionCorrections, ingredientStorePreferences] as const;
 
-/** Moves the household-owned rows of `from` into `into`; set-based, so any number moves at once. */
+/** Moves the household-owned rows of `from` into `into`; Pantry entries fold by date and unit. */
 export async function mergeHouseholdRowsTx(
   tx: DbTransaction,
   from: string,
   into: string
 ): Promise<void> {
+  await movePantryRowsByConditionTx(tx, eq(pantryIngredients.householdId, from), (row) => ({
+    householdId: into,
+    ingredientId: row.ingredientId,
+  }));
+
   for (const table of ONE_PER_FOOD) {
     // The inner `table` is the joined household's rows.
     await tx
@@ -52,6 +55,25 @@ export async function mergeHouseholdRowsTx(
       );
     await tx.update(table).set({ householdId: into }).where(eq(table.householdId, from));
   }
+  // A code both taught keeps the joined household's answer.
+  await tx
+    .delete(householdBarcodes)
+    .where(
+      and(
+        eq(householdBarcodes.householdId, from),
+        inArray(
+          householdBarcodes.code,
+          qb
+            .select({ code: householdBarcodes.code })
+            .from(householdBarcodes)
+            .where(eq(householdBarcodes.householdId, into))
+        )
+      )
+    );
+  await tx
+    .update(householdBarcodes)
+    .set({ householdId: into })
+    .where(eq(householdBarcodes.householdId, from));
   // Both sets of Stores are kept, the joiner's after the household's.
   const last = qb
     .select({ order: max(stores.sortOrder) })

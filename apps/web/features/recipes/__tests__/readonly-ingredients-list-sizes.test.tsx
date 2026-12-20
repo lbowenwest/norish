@@ -3,6 +3,8 @@ import { ReadonlyIngredientsList } from "@/features/recipes/components/read-only
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import "@testing-library/jest-dom";
+
 import { spellingRules } from "@norish/shared/lib/spelling-keys";
 
 const loaded = vi.hoisted(() => ({ rules: null as unknown }));
@@ -43,13 +45,13 @@ describe("ReadonlyIngredientsList sizes", () => {
     expect(screen.getByText("eggs").className).not.toContain("text-accent");
   });
 
-  it("keeps the words in order with no space inside either part", () => {
+  it("puts the amount before the name, no space inside either part", () => {
     loaded.rules = spellingRules(null);
     render(<ReadonlyIngredientsList ingredients={[line("large eggs", 2)]} systemUsed="metric" />);
 
     expect(screen.getByText("large").textContent).toBe("large");
     expect(screen.getByText("eggs").textContent).toBe("eggs");
-    expect(screen.getByRole("listitem").textContent).toBe("2largeeggs");
+    expect(screen.getByRole("listitem").textContent).toBe("2large eggs");
   });
 
   it("draws a size after a unit and on a line with no amount", () => {
@@ -63,7 +65,7 @@ describe("ReadonlyIngredientsList sizes", () => {
 
     const [shrimp, eggs] = screen.getAllByRole("listitem");
 
-    expect(shrimp!.textContent).toBe("1cuplargeshrimp");
+    expect(shrimp!.textContent).toBe("1cuplarge shrimp");
     expect(within(shrimp!).getByText("cup").className).toContain("font-bold text-accent");
     expect(within(shrimp!).getByText("large").className).toContain("font-bold text-accent");
     expect(within(eggs!).getByText("large").className).toContain("font-bold text-accent");
@@ -118,5 +120,20 @@ describe("ReadonlyIngredientsList sizes", () => {
     render(<ReadonlyIngredientsList ingredients={[line("large eggs", 2)]} systemUsed="metric" />);
 
     expect(screen.getByText("large eggs")).toBeTruthy();
+  });
+});
+
+describe("ReadonlyIngredientsList rows", () => {
+  it("reads amount, unit and the whole name as one line", () => {
+    loaded.rules = spellingRules(null);
+    render(
+      <ReadonlyIngredientsList
+        ingredients={[line("chicken thighs (or breast cutlets)", 1, "lb")]}
+        systemUsed="metric"
+      />
+    );
+
+    expect(screen.getByText("chicken thighs (or breast cutlets)")).toBeTruthy();
+    expect(screen.getByRole("listitem").textContent).toBe("1lbchicken thighs (or breast cutlets)");
   });
 });

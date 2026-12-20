@@ -30,11 +30,15 @@ import { namesNoFood } from "@norish/shared/lib/ingredient-text";
 import { distinctFoods, joinOf } from "@norish/shared/lib/line-foods";
 import { mayBeASlip, onlyNearest, slipsNear } from "@norish/shared/lib/name-slips";
 import {
+  cleanSpelling,
+  commaFoods,
+  commaPieces,
   inflectedReadings,
   ingredientAliasFold,
   joinedParts,
   noteAt,
   notedParts,
+  readCommas,
   spellingKeys,
   spellingRules,
   wholeSpellingKeys,
@@ -96,21 +100,6 @@ function withoutJunk(pieces: readonly string[], rules: ResolverRules): string[] 
 
     return !rules.junk.has(spellingKeys(piece, rules).plainFold);
   });
-}
-
-/** A text's pieces at its commas outside brackets, as written. */
-function commaPieces(text: string): string[] {
-  const pieces = [""];
-  let depth = 0;
-
-  for (const char of text) {
-    if ("([{".includes(char)) depth += 1;
-    if (")]}".includes(char)) depth = Math.max(0, depth - 1);
-    if (char === "," && depth === 0) pieces.push("");
-    else pieces[pieces.length - 1] += char;
-  }
-
-  return pieces;
 }
 
 /**
@@ -378,6 +367,27 @@ export async function typedParts<T extends { id?: string | null; name: string | 
   });
 }
 
+/**
+ * The foods a typed text's commas separate (`readCommas`), known or not, without junk; or the one
+ * food the household knows the whole text by, its commas and junk pieces included.
+ */
+export async function readCommaFoods(
+  householdId: string,
+  text: string
+): Promise<string[] | ResolvedIngredient> {
+  const rules = await currentRules(householdId);
+  const clean = cleanSpelling(cleanIngredientText(text));
+  // Every food as written, a leading "and" kept, so one known by that "and" is found.
+  const rows = await findIngredientAliasesByFolds(
+    householdId,
+    [clean, ...commaFoods(clean, rules, () => true)].map(ingredientAliasFold)
+  );
+  const known = new Map(rows.map((row) => [row.fold, row]));
+  const read = readCommas(clean, rules, (spelled) => known.get(ingredientAliasFold(spelled)));
+
+  return Array.isArray(read) ? withoutJunk(read, rules) : { text: clean, ...refOf(read) };
+}
+
 /** A text split at its joining words (`joinedParts`), each part's readings as spellings, in order. */
 interface SpelledParts extends JoinedParts {
   readings: Spelling[][];
@@ -459,7 +469,8 @@ function foodsByWords(
   return { foods, joined: joinOf(foods, parts.joined) };
 }
 
-/** A comma list's pieces after the first, each cut at its "and" words ("peper, zout en tijm"). */
+/** A line's pieces after its first comma, each cut at its "and" words ("peper, zout en tijm"). Not
+ * `commaFoods`: one here may be preparation, so only those known count (`knownFoodsIn`). */
 function laterPieces(clean: string, rules: ResolverRules): Spelling[] {
   return commaPieces(clean)
     .slice(1)

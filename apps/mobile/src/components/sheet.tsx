@@ -6,9 +6,9 @@ import type {
   ScrollViewProps,
 } from "react-native";
 import React, { useEffect, useState } from "react";
-import { FlatList, Keyboard, Platform, ScrollView, useWindowDimensions, View } from "react-native";
-import { initialWindowMetrics } from "react-native-safe-area-context";
+import { FlatList, Keyboard, Platform, ScrollView, View } from "react-native";
 import { useMarkSheetOpen } from "@/lib/tab-bar-visibility";
+import { useWindowInsets, useWindowLayout, useWindowSize } from "@/lib/window-layout";
 
 import type { SheetActions } from "./modal-header";
 import { ModalHeader } from "./modal-header";
@@ -36,16 +36,20 @@ const contentClass = ({ inset = true, contentClassName = "" }: BodyLayout) =>
   `${inset ? "px-4" : ""} pt-1 pb-4 ${contentClassName}`;
 
 /** The native header's height over a sheet's content, measured on iOS 26 and 27. */
-const SHEET_HEADER = 70;
+export const SHEET_HEADER = 70;
 
 /** A nested body ends above the home indicator, which a sheet at its full height reaches. */
-const NESTED_SCROLL_END = { paddingBottom: 16 + (initialWindowMetrics?.insets.bottom ?? 0) };
+function useNestedScrollEnd() {
+  return { paddingBottom: 16 + useWindowInsets().bottom };
+}
 
 /** iOS react-native-screens sizes a sheet's first scroll view to the whole sheet, header included,
  * so it runs a header's height past the sheet's bottom: its end pads past that too. */
-export const SHEET_SCROLL_END = {
-  paddingBottom: NESTED_SCROLL_END.paddingBottom + (Platform.OS === "ios" ? SHEET_HEADER : 0),
-};
+export function useSheetScrollEnd() {
+  const { paddingBottom } = useNestedScrollEnd();
+
+  return { paddingBottom: paddingBottom + (Platform.OS === "ios" ? SHEET_HEADER : 0) };
+}
 
 /** What both scrolling bodies share: they fill the sheet and meet the keyboard the same way. */
 const SCROLLER = {
@@ -60,14 +64,22 @@ const SCROLLER = {
 export function SheetScrollView({
   inset,
   contentClassName,
+  nested = false,
   ...props
-}: Omit<ScrollViewProps, SheetOwnedProps> & BodyLayout) {
+}: Omit<ScrollViewProps, SheetOwnedProps> &
+  BodyLayout & {
+    /** Under other content, where react-native-screens leaves it its laid-out height. */
+    nested?: boolean;
+  }) {
+  const end = useSheetScrollEnd();
+  const nestedEnd = useNestedScrollEnd();
+
   return (
     <ScrollView
       {...SCROLLER}
       {...props}
       contentContainerClassName={contentClass({ inset, contentClassName })}
-      contentContainerStyle={SHEET_SCROLL_END}
+      contentContainerStyle={nested ? nestedEnd : end}
     />
   );
 }
@@ -84,12 +96,15 @@ export function SheetList<T>({
     nested?: boolean;
     ref?: Ref<FlatList<T>>;
   }) {
+  const end = useSheetScrollEnd();
+  const nestedEnd = useNestedScrollEnd();
+
   return (
     <FlatList
       {...SCROLLER}
       {...props}
       contentContainerClassName={contentClass({ inset, contentClassName })}
-      contentContainerStyle={nested ? NESTED_SCROLL_END : SHEET_SCROLL_END}
+      contentContainerStyle={nested ? nestedEnd : end}
     />
   );
 }
@@ -157,15 +172,15 @@ export function SheetStrip({
 }
 
 /** The top of a sheet at its full height, the window's safe-area top. */
-export const FULL_SHEET_TOP = initialWindowMetrics?.insets.top ?? 0;
-
-/** Where a sheet's content starts at the sheet's full height, under the native header. */
-export const SHEET_BODY_TOP = FULL_SHEET_TOP + SHEET_HEADER;
+export function useFullSheetTop() {
+  return useWindowInsets().top;
+}
 
 /** The most the content can take: down to the keyboard or the screen's bottom. UIKit lifts a sheet
  * that then fits onto the keyboard, so nothing laid out feeds back into it. */
 function useSheetRoom() {
-  const { height } = useWindowDimensions();
+  const { height } = useWindowSize();
+  const top = useFullSheetTop();
   const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
 
   useEffect(() => {
@@ -179,7 +194,7 @@ function useSheetRoom() {
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
 
-  return (keyboardTop ?? height) - SHEET_BODY_TOP;
+  return (keyboardTop ?? height) - top - SHEET_HEADER;
 }
 
 /** The one sheet layout: the native header (title, Close, secondary actions, confirm), then the
@@ -210,6 +225,7 @@ export function Sheet({
   children?: ReactNode;
 }) {
   const room = useSheetRoom();
+  const { barSide, sheetSideBar } = useWindowLayout();
 
   useMarkSheetOpen();
 
@@ -219,7 +235,7 @@ export function Sheet({
       <View
         className="grow"
         collapsable={false}
-        style={{ maxHeight: room }}
+        style={{ maxHeight: room, ...barSide.padding(sheetSideBar) }}
         testID={`${name}-sheet`}
       >
         <ModalHeader

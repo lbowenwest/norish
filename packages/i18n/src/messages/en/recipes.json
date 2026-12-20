@@ -51,7 +51,8 @@
     "addToCalendar": "Add to calendar",
     "deleteRecipe": "Delete recipe",
     "recipeOptions": "Recipe options",
-    "pantryCoverage": "{percent} of the ingredients at home"
+    "pantryCoverage": "{percent} of the ingredients at home",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "View original recipe",
@@ -60,9 +61,10 @@
     "showMore": "Show more",
     "showLess": "Show less",
     "steps": "Steps",
+    "stepIngredients": "{count, plural, one {# ingredient} other {# ingredients}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# rating} other {# ratings}}",
     "notes": "Notes",
     "addToGroceries": "Add to groceries",
-    "ratingPrompt": "What did you think of this recipe?",
     "notFound": "Recipe Not Found",
     "offline": "This recipe needs a connection",
     "notFoundMessage": "This recipe doesn't exist or you don't have permission to view it.",
@@ -80,7 +82,10 @@
     "increaseServings": "More servings",
     "multiplier": "Multiplier",
     "rateStars": "Rate {count} out of 5",
-    "stepPhoto": "Step photo"
+    "stepPhoto": "Step photo",
+    "rating": "Rating",
+    "info": "Info",
+    "sections": "Recipe sections"
   },
   "actions": {
     "plan": "Plan",
@@ -284,14 +289,13 @@
     "saturatedFat": "of which saturates",
     "sugars": "of which sugars",
     "sodium": "Sodium",
-    "moreNutrients": "More nutrients",
-    "fewerNutrients": "Fewer nutrients",
+    "details": "Details",
+    "barLabel": "Calories by nutrient: {shares}",
     "starredMayBeHigher": "Not every ingredient has this value, so starred values may be higher",
     "referenceIntake": "% of the daily reference intake for an adult ({calories} kcal)",
     "showingPortions": "Showing values for {count} {count, plural, one {portion} other {portions}}",
     "estimated": "Estimated",
     "leftOut": "{count, plural, one {# line not counted} other {# lines not counted}}",
-    "leftOutStarred": "{count, plural, one {# line not counted} other {# lines not counted}}, so starred values may be higher",
     "estimatedByAI": "estimated by AI",
     "reasons": {
       "seasoning": "seasoning",
@@ -306,8 +310,7 @@
     "decreasePortions": "Decrease portions",
     "increasePortions": "Increase portions",
     "portions": "{count, plural, one {# portion} other {# portions}}",
-    "percentOfReference": "{percent}% of {amount}",
-    "percentOfDailyReference": "{percent}% of {amount} daily reference"
+    "percentOfReference": "{percent}% of {amount}"
   },
   "measurementSystem": {
     "label": "Measurement System",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {serving} other {servings}}"
   },
   "cookingTime": {
-    "title": "Cooking time",
     "prep": "Prep",
     "cook": "Cook",
-    "other": "Other time",
-    "total": "Total"
+    "other": "Other time"
   },
   "cookbooks": {
     "addCookbook": "Add cookbook",
@@ -452,13 +453,13 @@
     "panelTitle": "Add to cookbook",
     "newWithRecipe": "New cookbook with this recipe",
     "noneEditable": "There are no cookbooks you can edit yet.",
-    "cardTitle": "In cookbooks",
     "removeFromCookbook": "Remove from cookbook",
     "noMatchingMembers": "No recipes in this cookbook match your filters.",
     "membersLabel": "Recipes in this cookbook",
     "showMore": "Show more",
     "willBeCreated": "Will be created when you save",
     "manage": "Manage",
+    "more": "+{count} more",
     "addRecipes": "Add recipes",
     "addRecipesTitle": "Add recipes to {title}",
     "searchRecipes": "Search recipes",

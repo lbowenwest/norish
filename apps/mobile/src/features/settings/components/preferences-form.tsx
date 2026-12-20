@@ -1,7 +1,10 @@
 import React from "react";
 import { Checkmark } from "@/components/checkmark";
+import { Switch } from "@/components/switch";
+import { useOnDeviceModel } from "@/hooks/use-on-device-model";
 import { useMobileLocaleSettings } from "@/lib/i18n/mobile-i18n-context";
 import { useText } from "@/lib/i18n/use-text";
+import { supportsPantryNotifications } from "@/lib/preferences/pantry-notifications";
 
 import { useTimersEnabledQuery } from "@norish/shared-react/config";
 import {
@@ -40,8 +43,16 @@ export function PreferencesForm() {
   const [today, setToday] = useDevicePreference("todaySectionVisibility");
   const [pageColor, setPageColor] = useDevicePreference("recipePageColor");
   const [unitStyle, setUnitStyle] = useDevicePreference("unitStyle");
+  const [notified, setNotified] = useDevicePreference("pantryExpiryNotifications");
+  const [modelOn, setModelOn] = useDevicePreference("pantryOnDeviceModel");
   const [hidden, setHidden] = useDevicePreference("hiddenItems");
+  // Shown where this iPhone can run the model in the app's language, also while Apple Intelligence
+  // is off or not ready yet.
+  const model = useOnDeviceModel(locale);
+  const modelRuns = model === "ready" || model === "off" || model === "not-ready";
   const text = useText();
+  const notifications = text("groceries.pantry.expiryNotifications");
+  const onDeviceModel = text("groceries.pantry.onDeviceModel");
   const offered = offeredHiddenItems(globalEnabled);
 
   return (
@@ -80,6 +91,37 @@ export function PreferencesForm() {
         />
       </SettingsGroup>
       <SettingsGroup title={text("settings.mobile.phonesGroup")}>
+        {supportsPantryNotifications && (
+          <SettingsRow
+            write
+            testID="settings-preferences-expiry"
+            title={notifications}
+            trailing={
+              <Switch
+                accessibilityLabel={notifications}
+                isSelected={notified}
+                testID="settings-preferences-expiry-switch"
+                onSelectedChange={settingsWrite(setNotified)}
+              />
+            }
+          />
+        )}
+        {modelRuns && (
+          <SettingsRow
+            write
+            subtitle={text("groceries.pantry.onDeviceModelHint")}
+            testID="settings-preferences-on-device-model"
+            title={onDeviceModel}
+            trailing={
+              <Switch
+                accessibilityLabel={onDeviceModel}
+                isSelected={modelOn}
+                testID="settings-preferences-on-device-model-switch"
+                onSelectedChange={settingsWrite(setModelOn)}
+              />
+            }
+          />
+        )}
         <ChoiceRow
           optionLabel={(choice) => text(`settings.user.preferences.todaySection.options.${choice}`)}
           options={TODAY_SECTION_VISIBILITIES}

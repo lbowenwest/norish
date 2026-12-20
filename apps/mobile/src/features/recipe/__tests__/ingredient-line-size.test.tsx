@@ -4,7 +4,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { sizeOfLine, spellingRules } from "@norish/shared/lib/spelling-keys";
+import { spellingRules } from "@norish/shared/lib/spelling-keys";
 
 type Props = { children?: ReactNode; className?: string; value?: string; testID?: string };
 const host = ({ children, className, testID }: Props) => (
@@ -13,10 +13,16 @@ const host = ({ children, className, testID }: Props) => (
   </span>
 );
 
-vi.mock("react-native", () => ({ View: host, Text: host, Pressable: host }));
+vi.mock("react-native", () => ({
+  View: host,
+  Text: host,
+  Pressable: host,
+}));
 vi.mock("react-native-reanimated", () => import("../../../../__tests__/mocks/reanimated"));
 vi.mock("expo-haptics", () => ({}));
-vi.mock("@/components/animated-number", () => ({ AnimatedNumber: host }));
+vi.mock("@/components/animated-number", () => ({
+  AnimatedNumber: ({ value }: { value: string }) => <span>{value}</span>,
+}));
 vi.mock("@/components/icon", () => ({ Ionicons: () => null }));
 vi.mock("@/components/icon-menu", () => ({ IconMenu: () => null }));
 vi.mock("@/components/ingredient-icon", () => ({
@@ -32,30 +38,43 @@ vi.mock("@/lib/motion/fade-to", () => ({ useFadeTo: () => ({}) }));
 vi.mock("expo-router", () => ({ useRouter: () => ({}) }));
 vi.mock("heroui-native", () => ({ Button: host, useThemeColor: (names: string[]) => names }));
 vi.mock("react-intl", () => ({
-  useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id }),
+  useIntl: () => ({ formatMessage: ({ id }: { id: string }) => id, locale: "en" }),
 }));
-vi.mock("@norish/shared-react/config", () => ({}));
+vi.mock("@norish/shared-react/config", () => ({
+  useLoadedSpellingRules: () => spellingRules(null),
+}));
 vi.mock("@norish/shared-react/reader", () => ({}));
-vi.mock("@norish/shared-react/recipes", () => ({}));
+vi.mock("@norish/shared-react/recipes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@norish/shared-react/recipes")>()),
+  useAmountDisplayPreference: () => ({ mode: "decimal" }),
+  useUnitFormatter: () => ({ formatUnitOnly: String }),
+}));
 vi.mock("../hooks/use-page-routes", () => ({ usePageRoutes: () => ({}) }));
 vi.mock("../components/inline-markdown", () => ({
   InlineMarkdown: ({ text }: { text: string }) => <span data-testid="name">{text}</span>,
 }));
-vi.mock("../components/tint", () => ({ SectionCard: host }));
+vi.mock("../components/section-card", () => ({ SectionCard: host }));
 
-const { Line } = await import("../components/ingredients-section");
-const rules = spellingRules(null);
+const { IngredientLines } = await import("../components/ingredient-lines");
+const { ingredientRows } = await import("../utils/recipe-rows");
 
 function draw(name: string, unit = "", amount = "2") {
-  render(
-    <Line
-      amount={amount}
-      checked={false}
-      foodId={null}
-      index={0}
-      name={name}
-      size={sizeOfLine(name, rules)}
-      unit={unit}
+  const line = {
+    id: "line",
+    version: 1,
+    order: 0,
+    systemUsed: "metric" as const,
+    ingredientName: name,
+    ingredientId: null,
+    amount: amount ? Number(amount) : null,
+    amountMax: null,
+    unit: unit || null,
+  };
+
+  return render(
+    <IngredientLines
+      checked={new Set()}
+      rows={ingredientRows([line], "metric")}
       onToggle={() => {}}
     />
   );
@@ -75,7 +94,7 @@ describe("Line size", () => {
   it("reads a size after a unit as the line's text, both in the unit style", () => {
     draw("large shrimp", "cup", "1");
 
-    expect(screen.getByText("cup").className).toContain("text-accent-text font-bold");
+    expect(screen.getByText("cup").className).toContain("text-accent-text");
     expect(screen.getByText("large").className).toContain("text-accent-text font-bold");
     expect(screen.getByText("large").parentElement?.textContent).toBe("cup large shrimp");
   });
@@ -111,7 +130,18 @@ describe("Line size", () => {
   it("leaves a real unit as it was", () => {
     draw("olive oil", "tbsp", "1");
 
-    expect(screen.getByText("tbsp").className).toContain("text-accent-text font-bold");
+    expect(screen.getByText("tbsp").className).toContain("text-accent-text");
     expect(screen.getByTestId("name").textContent).toBe("olive oil");
+  });
+});
+
+describe("Line layout", () => {
+  it("reads amount, unit and the whole name on one line", () => {
+    draw("chicken thighs (or breast)", "lb", "1");
+
+    expect(screen.getByTestId("recipe-ingredient-0").textContent).toBe(
+      "1lb chicken thighs (or breast)"
+    );
+    expect(screen.getByTestId("name").textContent).toBe("chicken thighs (or breast)");
   });
 });

@@ -51,7 +51,8 @@
     "addToCalendar": "Toevoegen aan agenda",
     "deleteRecipe": "Recept verwijderen",
     "recipeOptions": "Receptopties",
-    "pantryCoverage": "{percent} van de ingrediënten in huis"
+    "pantryCoverage": "{percent} van de ingrediënten in huis",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Bekijk origineel recept",
@@ -60,9 +61,10 @@
     "showMore": "Meer tonen",
     "showLess": "Minder tonen",
     "steps": "Stappen",
+    "stepIngredients": "{count, plural, one {# ingrediënt} other {# ingrediënten}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# beoordeling} other {# beoordelingen}}",
     "notes": "Notities",
     "addToGroceries": "Toevoegen aan boodschappen",
-    "ratingPrompt": "Wat vond je van dit recept?",
     "notFound": "Recept niet gevonden",
     "offline": "Dit recept heeft een verbinding nodig",
     "notFoundMessage": "Dit recept bestaat niet of je hebt geen toestemming om het te bekijken.",
@@ -80,7 +82,10 @@
     "increaseServings": "Meer porties",
     "multiplier": "Factor",
     "rateStars": "Geef {count} van de 5",
-    "stepPhoto": "Stapfoto"
+    "stepPhoto": "Stapfoto",
+    "rating": "Beoordeling",
+    "info": "Info",
+    "sections": "Onderdelen van het recept"
   },
   "actions": {
     "plan": "Plannen",
@@ -284,14 +289,13 @@
     "saturatedFat": "waarvan verzadigd",
     "sugars": "waarvan suikers",
     "sodium": "Natrium",
-    "moreNutrients": "Meer voedingsstoffen",
-    "fewerNutrients": "Minder voedingsstoffen",
+    "details": "Details",
+    "barLabel": "Calorieën per voedingsstof: {shares}",
     "starredMayBeHigher": "Niet elk ingrediënt heeft deze waarde, dus waarden met * kunnen hoger zijn",
     "referenceIntake": "% van de dagelijkse referentie-inname voor een volwassene ({calories} kcal)",
     "showingPortions": "Waardes voor {count} {count, plural, one {portie} other {porties}}",
     "estimated": "Geschat",
     "leftOut": "{count, plural, one {# regel niet meegeteld} other {# regels niet meegeteld}}",
-    "leftOutStarred": "{count, plural, one {# regel niet meegeteld} other {# regels niet meegeteld}}, dus waarden met * kunnen hoger zijn",
     "estimatedByAI": "geschat door AI",
     "reasons": {
       "seasoning": "smaakmaker",
@@ -306,8 +310,7 @@
     "decreasePortions": "Minder porties",
     "increasePortions": "Meer porties",
     "portions": "{count, plural, one {# portie} other {# porties}}",
-    "percentOfReference": "{percent}% van {amount}",
-    "percentOfDailyReference": "{percent}% van de dagelijkse referentie van {amount}"
+    "percentOfReference": "{percent}% van {amount}"
   },
   "measurementSystem": {
     "label": "Meetsysteem",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {portie} other {porties}}"
   },
   "cookingTime": {
-    "title": "Kooktijd",
     "prep": "Voorbereiden",
     "cook": "Koken",
-    "other": "Overige tijd",
-    "total": "Totaal"
+    "other": "Overige tijd"
   },
   "cookbooks": {
     "addCookbook": "Kookboek toevoegen",
@@ -452,13 +453,13 @@
     "panelTitle": "Toevoegen aan kookboek",
     "newWithRecipe": "Nieuw kookboek met dit recept",
     "noneEditable": "Er zijn nog geen kookboeken die je kunt bewerken.",
-    "cardTitle": "In kookboeken",
     "removeFromCookbook": "Uit kookboek verwijderen",
     "noMatchingMembers": "Geen recepten in dit kookboek passen bij je filters.",
     "membersLabel": "Recepten in dit kookboek",
     "showMore": "Meer tonen",
     "willBeCreated": "Wordt aangemaakt bij opslaan",
     "manage": "Beheren",
+    "more": "+{count} meer",
     "addRecipes": "Recepten toevoegen",
     "addRecipesTitle": "Recepten toevoegen aan {title}",
     "searchRecipes": "Recepten zoeken",

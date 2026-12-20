@@ -51,7 +51,8 @@
     "addToCalendar": "캘린더에 추가",
     "deleteRecipe": "레시피 삭제",
     "recipeOptions": "레시피 옵션",
-    "pantryCoverage": "재료의 {percent}가 집에 있음"
+    "pantryCoverage": "재료의 {percent}가 집에 있음",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "원본 레시피 보기",
@@ -60,9 +61,10 @@
     "showMore": "더 보기",
     "showLess": "간략히 보기",
     "steps": "단계",
+    "stepIngredients": "{count, plural, other {재료 #개}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, other {평가 #개}}",
     "notes": "메모",
     "addToGroceries": "장보기에 추가",
-    "ratingPrompt": "이 레시피에 대해 어떻게 생각하시나요?",
     "notFound": "레시피를 찾을 수 없음",
     "offline": "이 레시피를 보려면 연결이 필요합니다",
     "notFoundMessage": "이 레시피는 존재하지 않거나 볼 수 있는 권한이 없습니다.",
@@ -80,7 +82,10 @@
     "increaseServings": "인분 늘리기",
     "multiplier": "배율",
     "rateStars": "5점 중 {count}점 주기",
-    "stepPhoto": "단계 사진"
+    "stepPhoto": "단계 사진",
+    "rating": "평점",
+    "info": "정보",
+    "sections": "레시피 섹션"
   },
   "actions": {
     "plan": "계획",
@@ -100,8 +105,8 @@
     "keepScreenOn": "화면 켜짐 유지",
     "actionsLabel": "작업",
     "autoCategorizing": "분류 중…",
-    "inferProvenance": "출처 알아보기",
-    "inferringProvenance": "출처를 알아보는 중…",
+    "inferProvenance": "유래 알아보기",
+    "inferringProvenance": "유래를 알아보는 중…",
     "linkIngredients": "재료를 단계에 연결",
     "linkingIngredients": "재료 연결 중…",
     "generateImage": "이미지 생성",
@@ -225,7 +230,7 @@
     "fat": "지방(g)",
     "carbs": "탄수화물(g)",
     "protein": "단백질(g)",
-    "provenance": "출처",
+    "provenance": "유래",
     "provenanceHelp": "이 레시피의 출처입니다.",
     "originCountry": "국가",
     "originCountryPlaceholder": "국가 없음",
@@ -284,14 +289,13 @@
     "saturatedFat": "그중 포화지방",
     "sugars": "그중 당류",
     "sodium": "나트륨",
-    "moreNutrients": "영양소 더 보기",
-    "fewerNutrients": "영양소 접기",
+    "details": "세부 정보",
+    "barLabel": "영양소별 칼로리: {shares}",
     "starredMayBeHigher": "모든 재료에 이 값이 있는 것은 아니므로 *표시된 값은 더 높을 수 있습니다",
     "referenceIntake": "성인 1일 기준 섭취량 대비 % ({calories} kcal)",
     "showingPortions": "{count, plural, one {#인분} other {#인분}} 기준 영양 정보",
     "estimated": "추정치",
     "leftOut": "{count, plural, other {계산되지 않은 줄 #개}}",
-    "leftOutStarred": "{count, plural, other {계산되지 않은 줄 #개}}, *표시된 값은 더 높을 수 있습니다",
     "estimatedByAI": "AI 추정",
     "reasons": {
       "seasoning": "양념",
@@ -306,8 +310,7 @@
     "decreasePortions": "인분 줄이기",
     "increasePortions": "인분 늘리기",
     "portions": "{count, plural, other {#인분}}",
-    "percentOfReference": "{amount}의 {percent}%",
-    "percentOfDailyReference": "하루 기준 {amount}의 {percent}%"
+    "percentOfReference": "{amount}의 {percent}%"
   },
   "measurementSystem": {
     "label": "측정 시스템",
@@ -409,13 +412,13 @@
       "allergy-detection": "알레르기 감지",
       "auto-categorization": "자동 분류",
       "nutrition-estimation": "영양 정보 추정",
-      "recipe-provenance": "레시피 출처",
+      "recipe-provenance": "레시피 유래",
       "ingredient-linking": "재료 연결",
       "image-generation": "이미지 생성"
     }
   },
   "provenance": {
-    "title": "출처",
+    "title": "유래",
     "region": "지역",
     "cuisines": "요리"
   },
@@ -428,11 +431,9 @@
     "servings": "인분"
   },
   "cookingTime": {
-    "title": "조리 시간",
     "prep": "준비",
     "cook": "조리",
-    "other": "기타 시간",
-    "total": "합계"
+    "other": "기타 시간"
   },
   "cookbooks": {
     "addCookbook": "요리책 추가",
@@ -452,13 +453,13 @@
     "panelTitle": "요리책에 추가",
     "newWithRecipe": "이 레시피로 새 요리책 만들기",
     "noneEditable": "편집할 수 있는 요리책이 아직 없습니다.",
-    "cardTitle": "수록된 요리책",
     "removeFromCookbook": "요리책에서 제거",
     "noMatchingMembers": "이 요리책에 필터와 일치하는 레시피가 없습니다.",
     "membersLabel": "이 요리책의 레시피",
     "showMore": "더 보기",
     "willBeCreated": "저장하면 만들어집니다",
     "manage": "관리",
+    "more": "+{count}개 더 보기",
     "addRecipes": "레시피 추가",
     "addRecipesTitle": "{title}에 레시피 추가",
     "searchRecipes": "레시피 검색",

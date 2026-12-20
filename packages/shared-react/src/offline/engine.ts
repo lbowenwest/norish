@@ -25,9 +25,10 @@ import { replayOutboxEntry } from "./replay-client";
 import { discardAllEntries, requeueParkedEntries } from "./status-actions";
 import { createWarmSet } from "./warm-set";
 
-// Every write sharing a mutation scope: one send that never answers would hold every later one in
-// its scope, so these, and only these, are timed out.
-const SCOPED_WRITES = [
+// Each is made on the Pantry the ones before it left; the 0.28 app may have Queued the last two.
+const PANTRY_WRITES = ["pantry.addFood", "pantry.saveFood", "pantry.add", "pantry.remove"];
+
+const GROCERY_WRITES = [
   "groceries.toggle",
   "groceries.checkRecurring",
   "groceries.update",
@@ -39,9 +40,16 @@ const SCOPED_WRITES = [
   "groceries.reorderInStore",
   "groceries.markAllDone",
   "groceries.clear",
+];
+
+// Every write sharing a mutation scope: one send that never answers would hold every later one in
+// its scope, so these, and only these, are timed out.
+const SCOPED_WRITES = [
+  ...GROCERY_WRITES,
   "stores.update",
   "stores.delete",
   "stores.reorder",
+  ...PANTRY_WRITES,
   "calendar.createItem",
   "calendar.deleteItem",
   "calendar.moveItem",
@@ -128,6 +136,8 @@ export function createOfflineEngine(options: OfflineEngineOptions): OfflineEngin
       household: cache.household,
       replayHeaderValue,
       wholeEdits: new Set(["recipes.update"]),
+      orderedWrites: new Set(PANTRY_WRITES),
+      afterCreates: new Map(GROCERY_WRITES.map((path) => [path, "groceries.create"])),
       timedWrites: new Set(SCOPED_WRITES),
       locks,
       onConflict: () => recovery?.reportConflict(),

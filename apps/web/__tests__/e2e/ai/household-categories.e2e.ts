@@ -8,7 +8,7 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { AIE2EStack } from "./fixture";
 import { userIdOf } from "../harness/accounts";
 import { signedInContext, signIn } from "../harness/auth";
-import { seedRecipe, waitForRecipe } from "../harness/recipes";
+import { openTab, seedRecipe, waitForRecipe } from "../harness/recipes";
 import { callTrpc } from "../harness/trpc";
 import { expect, MEMBER, OWNER, test } from "./fixture";
 
@@ -27,6 +27,14 @@ async function openPage(
 
 function card(page: Page, name: string) {
   return page.locator("[data-recipe-card]").filter({ hasText: name }).first();
+}
+
+/** The recipe's Info tab, where its Categories are, names this one. */
+async function expectCategory(page: Page, name: string) {
+  await openTab(page, "Info");
+  await expect(
+    page.getByTestId("classification-card").getByText(name).filter({ visible: true })
+  ).toBeVisible();
 }
 
 /** The Filters panel's Category chips, opened from the Library. */
@@ -117,9 +125,7 @@ test("a household adds Drinks from the form and filters by it; another is never 
     await expect(filters.getByRole("button", { name: "Drinks", exact: true })).toHaveCount(0);
 
     await b.page.goto(`/recipes/${mojitoId}`);
-    await expect(
-      b.page.getByText("Drinks", { exact: true }).filter({ visible: true }).first()
-    ).toBeVisible();
+    await expectCategory(b.page, "Drinks");
   } finally {
     await b.context.close();
   }
@@ -132,9 +138,7 @@ test("a household adds Drinks from the form and filters by it; another is never 
 
   try {
     await visitor.page.goto(url);
-    await expect(
-      visitor.page.getByText("Drinks", { exact: true }).filter({ visible: true }).first()
-    ).toBeVisible();
+    await expectCategory(visitor.page, "Drinks");
   } finally {
     await visitor.context.close();
   }

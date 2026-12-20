@@ -2,130 +2,83 @@
 
 import { useState } from "react";
 import Panel from "@/components/Panel/Panel";
-import { ActionButton, ActionButtonGroup } from "@/components/shared/action-button";
 import { useLastShown } from "@/hooks/use-last-shown";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale } from "next-intl";
 
-import type { PantryIngredientDto } from "@norish/shared/contracts";
-import { usePantryFoodDraft } from "@norish/shared-react/groceries";
+import type { PantryFood } from "@norish/shared/lib/pantry";
+import { usePantryFoodView } from "@norish/shared-react/groceries";
 import { ingredientDisplayName } from "@norish/shared/lib/ingredient-names";
 
-/** A row's state and the one button that flips it: Remove while it holds, Add once it doesn't. */
-function StateRow({
-  on,
-  label,
-  offLabel,
-  testId,
-  disabled,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  offLabel: string;
-  testId: string;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const tActions = useTranslations("common.actions");
+import { FoodView } from "./food-view";
+import { StockForm } from "./stock-form";
 
-  return (
-    <div className="flex min-h-10 items-center justify-between gap-3" data-testid={testId}>
-      <span className="font-medium">{on ? label : offLabel}</span>
-      <ActionButton
-        action={on ? "remove" : "add"}
-        isDisabled={disabled}
-        variant={on ? undefined : "tertiary"}
-        onPress={() => onChange(!on)}
-      >
-        {tActions(on ? "remove" : "add")}
-      </ActionButton>
-    </div>
-  );
-}
-
-/** A kept food: whether it stays in the Pantry and in groceries; Save applies both. */
+/** A kept food: its entries, whether it stays in the Pantry and in groceries; Save applies all. */
 export function PantryFoodPanel({
-  item,
+  food,
   open,
+  restock = false,
   onClose,
 }: {
-  item: PantryIngredientDto | null;
+  food: PantryFood | null;
   open: boolean;
+  /** Opens on restocking a run-out food. */
+  restock?: boolean;
   onClose: () => void;
 }) {
   const locale = useLocale();
   // The last food stays on screen while the panel slides away, or after Save takes it out.
-  const shown = useLastShown(item);
+  const shown = useLastShown(food);
   // Each opening is a fresh draft, though the content outlives the slide-away.
   const [opening, setOpening] = useState({ open, count: 0 });
 
   if (open !== opening.open) setOpening({ open, count: opening.count + (open ? 1 : 0) });
 
-  if (!shown) return null;
-
   return (
     <Panel
-      // Another food is another panel: its draft starts from that food.
-      key={shown.id}
       open={open}
-      title={ingredientDisplayName(shown, locale)}
+      title={shown ? ingredientDisplayName(shown.entries[0]!, locale) : undefined}
       onOpenChange={(isOpen) => {
         if (!isOpen) onClose();
       }}
     >
-      <PantryFoodContent key={opening.count} item={shown} locale={locale} onClose={onClose} />
+      {shown ? (
+        <PantryFoodContent
+          key={opening.count}
+          food={shown}
+          locale={locale}
+          restock={restock}
+          onClose={onClose}
+        />
+      ) : null}
     </Panel>
   );
 }
 
-/** The panel's content, mounted while it is open: each opening is a fresh draft. */
 function PantryFoodContent({
-  item,
+  food,
   locale,
+  restock,
   onClose,
 }: {
-  item: PantryIngredientDto;
+  food: PantryFood;
   locale: string;
+  restock: boolean;
   onClose: () => void;
 }) {
-  const t = useTranslations("groceries.pantry");
-  const tActions = useTranslations("common.actions");
-  const draft = usePantryFoodDraft(item, locale);
+  const view = usePantryFoodView(food, locale, restock);
+  const { step } = view;
 
-  return (
-    <>
-      <Panel.Body data-testid="pantry-food-panel">
-        <StateRow
-          label={t("inYourPantry")}
-          offLabel={t("notInYourPantry")}
-          on={draft.keep}
-          testId="pantry-food-keep"
-          onChange={draft.setKeep}
-        />
-        <StateRow
-          label={t("onTheList")}
-          offLabel={t("notInGroceries")}
-          on={draft.inGroceries}
-          disabled={!draft.groceriesKnown}
-          testId="pantry-food-groceries"
-          onChange={draft.setInGroceries}
-        />
-      </Panel.Body>
-      <Panel.Footer>
-        <ActionButtonGroup>
-          <ActionButton
-            action="save"
-            data-testid="pantry-food-save"
-            isDisabled={!draft.dirty}
-            onPress={() => {
-              draft.save();
-              onClose();
-            }}
-          >
-            {tActions("save")}
-          </ActionButton>
-        </ActionButtonGroup>
-      </Panel.Footer>
-    </>
+  return step ? (
+    <StockForm
+      initial={step.initial}
+      saves={step.saves}
+      onCancel={step.back}
+      onDone={(stock) => {
+        step.done(stock);
+        if (step.saves) onClose();
+      }}
+    />
+  ) : (
+    <FoodView food={food} view={view} onClose={onClose} />
   );
 }

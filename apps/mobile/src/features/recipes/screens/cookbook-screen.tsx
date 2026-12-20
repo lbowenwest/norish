@@ -1,17 +1,21 @@
-import React from "react";
+import React, { use } from "react";
 import { Text, View } from "react-native";
 import { Ionicons } from "@/components/icon";
+import { ScreenHeader } from "@/components/screen-header";
 import { useCardActions } from "@/hooks/use-card-actions";
 import { useCopyHeaderItem } from "@/hooks/use-copy-header-item";
 import { useBackHeaderItem } from "@/lib/back-header-item";
+import { InSearchContext } from "@/lib/in-search";
+import { addRecipesAction } from "@/lib/page-action";
 import { useTabScroll } from "@/lib/use-tab-scroll";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useWindowLayout } from "@/lib/window-layout";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useThemeColor } from "heroui-native";
 import { useIntl } from "react-intl";
 
 import type { CookbookSummaryDTO, PublicCookbookViewDTO } from "@norish/shared/contracts";
 import { PlatformProvider, usePlatform } from "@norish/shared-react/platform";
-import { NoRightsContext, useDevicePreference } from "@norish/shared-react/reader";
+import { NoRightsContext, useDevicePreference, useRights } from "@norish/shared-react/reader";
 import {
   sharedCookbookAsPage,
   useCookbookList,
@@ -34,10 +38,16 @@ import { COOKBOOK_ACTION_DEFINITIONS, cookbookPageActions } from "../utils/card-
 /** What the cookbook page shows until the cookbook is read: the hero's and the cards' shells. */
 function CookbookPageSkeleton() {
   const [variant] = useDevicePreference("recipeViewMode");
+  const { barSide, sideBar, underSideBar } = useWindowLayout();
 
   return (
-    <View className="bg-background flex-1" testID="cookbook-screen">
-      <CookbookHeroSkeleton />
+    // As wide as the loaded page's list, under the side bar.
+    <View
+      className="bg-background flex-1"
+      style={{ ...barSide.margin(-sideBar), ...barSide.padding(underSideBar) }}
+      testID="cookbook-screen"
+    >
+      <CookbookHeroSkeleton bleed={barSide.margin(-underSideBar)} />
       <LibraryHeader scoped />
       <LibrarySkeleton variant={variant} />
     </View>
@@ -109,6 +119,7 @@ function CookbookPage({ cookbook }: { cookbook: CookbookSummaryDTO }) {
   const shared = useCardActions().rights(cookbook).sharedFrom !== null;
   const copyItem = useCopyHeaderItem(shared ? { kind: "cookbook", id: cookbook.id } : null);
   const scroll = useTabScroll();
+  const { barSide, underSideBar } = useWindowLayout();
 
   useShareLinkSubscription({ kind: "cookbook", id: cookbook.id });
 
@@ -119,25 +130,23 @@ function CookbookPage({ cookbook }: { cookbook: CookbookSummaryDTO }) {
       fadeHeight={COOKBOOK_FADE_HEIGHT}
       header={
         <>
-          <Stack.Screen
-            options={{
-              unstable_headerRightItems: () => [
-                ...copyItem,
-                ...(menu.length === 0
-                  ? []
-                  : [
-                      {
-                        type: "menu" as const,
-                        label: intl.formatMessage({ id: "recipes.cookbooks.options" }),
-                        icon: { type: "sfSymbol" as const, name: "ellipsis" as const },
-                        identifier: "cookbook-menu",
-                        menu: { multiselectable: true, items: menu },
-                      },
-                    ]),
-              ],
-            }}
+          <ScreenHeader
+            right={[
+              ...copyItem,
+              ...(menu.length === 0
+                ? []
+                : [
+                    {
+                      type: "menu" as const,
+                      label: intl.formatMessage({ id: "recipes.cookbooks.options" }),
+                      icon: { type: "sfSymbol" as const, name: "ellipsis" as const },
+                      identifier: "cookbook-menu",
+                      menu: { multiselectable: true, items: menu },
+                    },
+                  ]),
+            ]}
           />
-          <CookbookHero cookbook={cookbook} />
+          <CookbookHero bleed={barSide.margin(-underSideBar)} cookbook={cookbook} />
           {cookbook.memberCount > 0 ? <LibraryHeader scoped /> : null}
         </>
       }
@@ -156,6 +165,7 @@ function CookbookPage({ cookbook }: { cookbook: CookbookSummaryDTO }) {
       rows={recipes}
       scroll={scroll}
       testID="cookbook-screen"
+      underSideBar
       onEndReached={loadMore}
     />
   );
@@ -197,7 +207,7 @@ function SharedCookbookCards({ token, id, cookbook: view }: SharedCookbookProps)
       fadeHeight={COOKBOOK_FADE_HEIGHT}
       header={
         <>
-          <Stack.Screen options={{ unstable_headerRightItems: () => copyItem }} />
+          <ScreenHeader right={copyItem} />
           <CookbookHero cookbook={cookbook} />
         </>
       }
@@ -226,6 +236,8 @@ export function CookbookScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const back = useBackHeaderItem("cookbook-back", () => router.back());
   const { cookbook, isNotFound } = useCookbookQuery(id ?? "");
+  const rights = useRights();
+  const inSearch = use(InSearchContext);
   const page = isNotFound ? (
     <CookbookNotFound />
   ) : cookbook ? (
@@ -237,10 +249,14 @@ export function CookbookScreen() {
   // Back in every state: a copy opened from a link is the first screen of its stack.
   return (
     <>
-      <Stack.Screen
-        options={{
-          unstable_headerLeftItems: () => [back],
-        }}
+      <ScreenHeader
+        action={
+          cookbook && rights.of(cookbook).canEdit && !inSearch
+            ? addRecipesAction(cookbook.id)
+            : null
+        }
+        left={[back]}
+        right={cookbook && !isNotFound ? undefined : []}
       />
       {page}
     </>

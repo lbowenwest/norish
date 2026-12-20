@@ -8,7 +8,7 @@ import { CardSlice, ItemSlice } from "@/components/card-slice";
 import { DragList, useIsCarried } from "@/components/drag-list/drag-list";
 import { TabListMarker } from "@/components/tab-list-marker";
 import { useFreshRows } from "@/hooks/use-fresh-rows";
-import { homeIndicator } from "@/lib/home-indicator";
+import { useHomeIndicator } from "@/lib/home-indicator";
 import { SPRING_FADE_IN, SPRING_FADE_OUT, SPRING_LAYOUT } from "@/lib/motion/layout";
 import { tabListBottomInset } from "@/lib/tab-bar-placement";
 
@@ -78,6 +78,7 @@ export function GroceriesList({
   onDrop,
   onScroll,
   topInset,
+  columns,
 }: {
   rows: ListRow[];
   /** False while the list waits on its first read, so its first rows don't animate in. */
@@ -97,8 +98,11 @@ export function GroceriesList({
   onScroll?: TabScroll["onScroll"];
   /** The bar over the list's top, which auto-scroll stops under. */
   topInset: number;
+  /** The two columns on an unfolded Duo; undefined elsewhere. */
+  columns?: ComponentProps<typeof DragList<ListHeading, ListItem>>["columns"];
 }) {
   const recurrence = useRecurrenceLabel();
+  const homeIndicator = useHomeIndicator();
   const { fresh } = useFreshRows(rows, loaded);
   const { exitingFor, leaveThen, doneRef, itemRef } = useLeaveToDone(rows);
   // What sits under a row's name: how it repeats, else the recipe it came from.
@@ -107,7 +111,7 @@ export function GroceriesList({
     recipeName: string | null
   ) => (recurring ? recurrence(recurrencePatternOf(recurring)) : recipeName);
 
-  const renderHeading = (heading: ListHeading, index: number) => {
+  const renderHeading = (heading: ListHeading, index: number, columnStart: boolean) => {
     const { edge } = heading;
 
     if (heading.type === "aisle") {
@@ -132,7 +136,7 @@ export function GroceriesList({
       );
     }
 
-    const gap = index > 0;
+    const gap = index > 0 && !columnStart;
 
     if (heading.type === "recipe") {
       return (
@@ -227,12 +231,13 @@ export function GroceriesList({
         contentInsetAdjustmentBehavior="automatic"
         edgeInsets={{ top: topInset, bottom: tabListBottomInset(homeIndicator) }}
         itemLayoutAnimation={SPRING_LAYOUT}
-        renderHeading={(heading, index) => (
+        columns={columns}
+        renderHeading={(heading, index, columnStart) => (
           <Animated.View
             entering={fresh.has(heading) ? SPRING_FADE_IN : undefined}
             exiting={SPRING_FADE_OUT}
           >
-            {renderHeading(heading, index)}
+            {renderHeading(heading, index, columnStart)}
           </Animated.View>
         )}
         renderItem={(item) => (

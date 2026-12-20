@@ -15,9 +15,11 @@ import { useAmountDisplayPreference } from "@norish/shared-react/recipes";
 import { formatLineAmount, pluralAmount } from "@norish/shared/lib/format-amount";
 import { namesNoFood } from "@norish/shared/lib/ingredient-text";
 import { sizeOfLine } from "@norish/shared/lib/spelling-keys";
+import { toggled } from "@norish/shared/lib/toggled";
 import { createUnitFormatter } from "@norish/shared/lib/unit-localization";
 
 import { AnimatedNumber } from "./animated-number";
+import { rowHairline } from "./row-hairline";
 
 type IngredientLike = {
   ingredientName: string;
@@ -43,6 +45,8 @@ type ReadonlyIngredientsListProps = {
   onCheckedIndicesChange?: (indices: Set<number>) => void;
 };
 
+const isHeading = (line: IngredientLike) => line.ingredientName.trim().startsWith("#");
+
 type ReadonlyIngredientsListContentProps = Omit<ReadonlyIngredientsListProps, "units"> & {
   formatUnitOnly: (unit: string | null | undefined, amount?: number | null | undefined) => string;
 };
@@ -66,9 +70,7 @@ function ReadonlyIngredientsListContent({
       return;
     }
 
-    const next = new Set(checked);
-    if (next.has(idx)) next.delete(idx);
-    else next.add(idx);
+    const next = toggled(checked, idx);
 
     if (onCheckedIndicesChange) {
       onCheckedIndicesChange(next);
@@ -77,51 +79,46 @@ function ReadonlyIngredientsListContent({
     }
   };
 
+  const rows = ingredients
+    .filter((it) => it.systemUsed === systemUsed)
+    .sort((a, b) => a.order - b.order);
+
   return (
-    <ul className="space-y-2">
-      {ingredients
-        .filter((it) => it.systemUsed === systemUsed)
-        .sort((a, b) => a.order - b.order)
-        .map((it, idx) => {
-          const isHeading = it.ingredientName.trim().startsWith("#");
-
-          if (isHeading) {
-            const headingText = it.ingredientName.trim().replace(/^#+\s*/, "");
-
-            return (
-              <li key={it.order} className="list-none">
-                <div className="px-3 py-2">
-                  <h3 className="text-foreground text-base font-semibold">{headingText}</h3>
-                </div>
-              </li>
-            );
-          }
+    <ul>
+      {rows.map((it, idx) => {
+        if (isHeading(it)) {
+          const headingText = it.ingredientName.trim().replace(/^#+\s*/, "");
 
           return (
-            <IngredientLine
-              key={it.order}
-              amount={formatLineAmount(it.amount, it.amountMax, mode, it.unit)}
-              icon={it.icon}
-              idx={idx}
-              ingredientId={it.ingredientId}
-              ingredientName={it.ingredientName}
-              size={sizeOfLine(it.ingredientName, sizeRules)}
-              interactive={interactive}
-              isChecked={checked.has(idx)}
-              unit={it.unit ? formatUnitOnly(it.unit, pluralAmount(it)) : ""}
-              onToggle={toggle}
-            />
+            <li key={it.order} className="list-none pt-4 first:pt-0">
+              <h3 className="text-accent pb-1.5 text-sm font-semibold">{headingText}</h3>
+            </li>
           );
-        })}
+        }
+
+        return (
+          <IngredientLine
+            key={it.order}
+            amount={formatLineAmount(it.amount, it.amountMax, mode, it.unit)}
+            icon={it.icon}
+            idx={idx}
+            ingredientId={it.ingredientId}
+            ingredientName={it.ingredientName}
+            size={sizeOfLine(it.ingredientName, sizeRules)}
+            interactive={interactive}
+            isChecked={checked.has(idx)}
+            hairline={rowHairline(rows, idx, isHeading)}
+            unit={it.unit ? formatUnitOnly(it.unit, pluralAmount(it)) : ""}
+            onToggle={toggle}
+          />
+        );
+      })}
     </ul>
   );
 }
 
-/**
- * One line of the list. Its own component so that a change to one line, or to
- * every line's amount when the servings change, re-renders the text alone and
- * not the checkbox and icon beside it.
- */
+/** One line of the list: amount, unit and name, wrapping as one line of text.
+ * Its own component, so a servings change re-renders the text. */
 function IngredientLine({
   ingredientName,
   ingredientId,
@@ -132,6 +129,7 @@ function IngredientLine({
   idx,
   isChecked,
   interactive,
+  hairline,
   onToggle,
 }: {
   ingredientName: string;
@@ -143,6 +141,7 @@ function IngredientLine({
   idx: number;
   isChecked: boolean;
   interactive: boolean;
+  hairline: string;
   onToggle: (idx: number) => void;
 }) {
   const onKeyToggle = (e: React.KeyboardEvent) => {
@@ -168,28 +167,25 @@ function IngredientLine({
     onToggle(idx);
   };
 
-  const wrapperClassName = interactive
-    ? `group flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 md:gap-3 transition-all duration-200 select-none ${
-        isChecked ? "bg-surface-secondary/50" : "hover:bg-surface-secondary"
-      }`
-    : "flex items-start gap-2 rounded-xl px-3 py-2.5 md:gap-3";
-
-  const unitClass = `text-base font-bold ${
-    interactive && isChecked ? "text-muted line-through" : "text-accent"
-  }`;
+  const done = interactive && isChecked;
+  const amountClass = `font-bold ${done ? "text-muted" : "text-accent"}`;
 
   return (
-    <li>
+    <li className={hairline}>
       <div
         aria-pressed={interactive ? isChecked : undefined}
-        className={wrapperClassName}
+        className={`flex items-center gap-2.5 py-2.5 ${
+          interactive
+            ? "focus-visible:ring-focus cursor-pointer rounded-sm select-none focus-visible:ring-2 focus-visible:outline-none"
+            : ""
+        }`}
         role={interactive ? "button" : undefined}
         tabIndex={interactive ? 0 : undefined}
         onClick={onRowClick}
         onKeyDown={onKeyToggle}
       >
         {interactive ? (
-          <span data-ingredient-checkbox className="shrink-0">
+          <span data-ingredient-checkbox className="flex shrink-0">
             <RoundCheckbox
               aria-label={ingredientName}
               isSelected={isChecked}
@@ -198,43 +194,43 @@ function IngredientLine({
             />
           </span>
         ) : (
-          <span className="bg-surface-secondary mt-1 h-2.5 w-2.5 shrink-0 rounded-full" />
+          <span className="bg-surface-secondary block h-2.5 w-2.5 shrink-0 rounded-full" />
         )}
 
         {/* A line that names no food ("200 g" alone) gets no icon, like a heading. */}
         {namesNoFood(ingredientName) ? null : (
           <IngredientIcon
-            className={interactive && isChecked ? "opacity-50" : undefined}
+            className={done ? "opacity-50" : undefined}
             ingredientId={ingredientId}
             src={icon}
           />
         )}
 
         <div
-          className={`flex flex-1 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 transition-opacity duration-200 ${
-            interactive && isChecked ? "opacity-50" : ""
+          className={`flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 text-base leading-snug wrap-break-word motion-safe:transition-opacity motion-safe:duration-200 ${
+            done ? "text-muted line-through opacity-60" : ""
           }`}
         >
-          {amount !== "" && (
-            // Servings and unit conversions both rewrite this in
-            // place, so it moves rather than blinks.
-            <AnimatedNumber
-              className={`text-base font-bold ${
-                interactive && isChecked ? "text-muted line-through" : "text-foreground"
-              }`}
-              value={amount}
-            />
-          )}
-          {unit && <span className={unitClass}>{unit}</span>}
-          {size && !size.joined && <span className={unitClass}>{size.size}</span>}
-          <span
-            className={`text-base ${interactive && isChecked ? "text-muted line-through" : "text-base"}`}
-          >
-            {size?.joined && <span className={unitClass}>{size.size}</span>}
-            <SmartMarkdownRenderer
-              disableLinks={interactive && isChecked}
-              text={size ? size.rest : ingredientName}
-            />
+          {/* Servings and unit conversions both rewrite this in place, so it moves rather than blinks. */}
+          {amount === "" ? null : <AnimatedNumber className={amountClass} value={amount} />}
+          {unit ? (
+            <span data-slot="ingredient-unit">
+              <span className={amountClass}>{unit}</span>
+            </span>
+          ) : null}
+          <span>
+            {size && !size.joined && (
+              <span data-slot="ingredient-size" className={amountClass}>
+                {size.size}
+              </span>
+            )}
+            {size && !size.joined && " "}
+            {size?.joined && (
+              <span data-slot="ingredient-size" className={amountClass}>
+                {size.size}
+              </span>
+            )}
+            <SmartMarkdownRenderer disableLinks={done} text={size ? size.rest : ingredientName} />
           </span>
         </div>
       </div>

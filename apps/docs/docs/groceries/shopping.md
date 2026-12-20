@@ -15,14 +15,127 @@ or skip the panel, change **After planning a recipe** in account preferences.
 
 ## Pantry
 
-Norish leaves foods in the Pantry off the grocery list when you add a recipe.
+The Pantry lists the foods your household has at home. When you add a recipe to groceries, Norish
+leaves those foods off the list.
 
-![Pantry food panel on web](/img/screenshots/pantry-panel-web.png)
-![Pantry food sheet on iPhone](/img/screenshots/pantry-sheet-iphone.png)
+![The Pantry on web, with amounts and expiry dates on the food cards](/img/screenshots/pantry-page-web.png)
+![The Pantry on iPhone, with a food that has run out and one that has expired](/img/screenshots/pantry-list-iphone.png)
 
-Use the cart button on a food in the Pantry to add it to groceries.
+### Add a food
 
-Use **Ingredients at home** to find recipes you have most of the ingredients for.
+Choose **Add to pantry**, or **Add items** on iPhone, and type the food with its amount and expiry date, such as
+`2 kg flour 12/18/2026`. Norish fills in **Amount**, **Unit** and **Expiry date** as you type. You can
+also fill in those fields yourself, or leave them empty.
+
+Type the full date in your own language's format. In US English that is `12/18/2026`.
+
+To add several foods at once, put commas between them, such as `bread, milk`. An amount or date
+you enter applies to every food.
+
+Below the field, **From your recipes** shows the foods your recipes use most. Choose **+** on one to
+put it on the **To add** list as it is, which suits staples such as salt. Choose the food itself to
+give it an amount, unit and expiry date first, then **Done**. Open a row on the list to change it,
+or remove it. In a row, choose **Change** to pick another food or edit its name. Nothing is added
+until you choose **Add to pantry** on the web, or **Add** on iPhone.
+
+When you type a food, the tiles show the matching foods. A food none of them matches gets a tile of
+its own, marked **Add as typed**.
+
+The same foods appear under **From your recipes** below the Pantry. Choose one there to open
+**Add to pantry** with it.
+
+![Add to pantry, with three foods from your recipes on the To add list](/img/screenshots/pantry-add-web.png)
+![The Add to pantry sheet on iPhone, with foods from your recipes](/img/screenshots/pantry-add-iphone.png)
+
+### Scan a barcode
+
+Choose the barcode button beside the field and point the camera at a pack. The iPhone app always
+shows it. On the web it shows on a device with a camera, when you open Norish over HTTPS. Scanning
+needs a connection, so the button is turned off while you are offline.
+
+- With **Add multiple** off, one scan closes the camera and opens the food with its pack size filled
+  in. Add the expiry date and choose **Done**.
+- With **Add multiple** on, the camera stays open and each pack becomes a row under it. To count a
+  second identical pack, take the first out of view, then scan the second.
+
+The **Add multiple** switch is in the scanner. **Save** adds the rows that are ready and closes the
+scanner once every pack has a food.
+
+Each scan is one pack, at that pack's size. When Norish does not know a barcode, it asks
+**Which food is this?**. A barcode still asking for its food stays on the list after **Save** until
+you choose one. Choose **Change** on a scanned food if Norish picked the wrong one. Saving a
+scanned pack teaches your household that barcode, so the next scan knows it at once.
+
+A barcode nobody on your server has scanned before is looked up on
+[Open Food Facts](https://world.openfoodfacts.org), unless your administrator
+[turned that off](/configuration/ai-provider#ingredient-catalogue).
+
+![Scanning pack after pack, with three foods under the camera](/img/screenshots/pantry-scan-web.png)
+
+### Speak on iPhone
+
+Choose the microphone button beside the barcode button and say what you bought, such as "two
+litres of milk best before Friday, a loaf of bread and six eggs". Choose the stop button when you
+are done. Your words show as they are heard, and each food becomes a row on the **To add** list.
+Check the rows, then choose **Save**. Close goes back to the Add screen with your list kept. Allow
+the microphone and speech recognition when the app asks.
+
+You speak in the app's language, whatever language your iPhone is in. Your iPhone recognises it
+on the phone itself, so it needs **Dictation** turned on and that language added under
+**Settings** > **General** > **Keyboard**. Where either is missing, the listening view says so.
+Commas and "and" separate foods, and the amount and unit at the start of each food are filled in.
+
+A day at the end of a food fills in its date, such as "best before Friday", "until tomorrow" or
+"use by the 20th". Norish reads these in English, Dutch, German, French, Spanish, Italian,
+Portuguese, Danish, Norwegian and Swedish. In Polish, Czech, Russian, Ukrainian, Bulgarian and
+Arabic it reads a day number with its month after the word for "until". A day it can't read, such
+as "next Friday", stays in the food's name: open the row and choose **Change** to delete it.
+
+On an iPhone with Apple Intelligence, the iPhone's own model also tells foods apart when you leave
+out "and" and commas, such as "milk bread eggs". Apple Intelligence needs your iPhone and Siri in
+the same language. If it is off or not ready yet, the listening view says so. To turn the model
+off, open **Settings**, then **Preferences**, and turn off **Use on-device AI**. The switch shows
+only on iPhones that can run the model.
+
+Speaking works offline. The sound of your voice and its recognition stay on your iPhone. The foods
+you save go to your server, as typed foods do.
+
+![Speaking on iPhone, with milk, bread and eggs on the To add list](/img/screenshots/pantry-speak-iphone.png)
+
+### Use up and restock
+
+Open a food to see its entries, one for each amount and expiry date. Choose **Used** when you finish
+an entry. On an expired entry the button is **Thrown away**. **Undo** reverses your choice. Nothing
+changes until you choose **Save**.
+
+![The panel of a food with three entries on web](/img/screenshots/pantry-panel-web.png)
+![The sheet of a food with three entries on iPhone](/img/screenshots/pantry-sheet-iphone.png)
+
+A food has run out when you use up or throw away its last entry. It stays in the Pantry. Choose
+**Restock** on its card when you have it again, enter the new amount and date, then choose **Save**.
+If you no longer keep a food, open it and choose **Remove** beside **In your pantry**, then **Save**.
+
+An entry is expired from the day after its date. Norish does not count expired entries, or foods
+that have run out, as at home when you add a recipe to groceries.
+
+Use the cart button on a food to add it to groceries. A food that has run out is added with the
+amount it last had.
+
+### Cook with what you have
+
+Turn on the **Ingredients at home** filter in the Library to see the recipes you have ingredients
+for. Recipes that use food expiring within a week come first, and their cards show which food it
+is, such as "Expires tomorrow: milk". The rest follow, those with the largest share of their
+ingredients at home first.
+
+### Expiry reminders on iPhone
+
+The iPhone app sends a notification at 09:00 the day before a food expires. Allow notifications
+when the app asks. The reminders cover the Pantry as the app last loaded it, so open the app after
+adding food on the web. To turn the reminders on or off, open **Settings**, then **Preferences**, and use
+**Pantry expiry reminders**.
+
+![An iPhone notification that milk expires tomorrow](/img/screenshots/pantry-notification-iphone.png)
 
 ## Stores and aisles
 

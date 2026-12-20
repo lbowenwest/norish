@@ -150,6 +150,7 @@ vi.mock("next-intl", () => ({
     return params ? `${id} ${Object.values(params).join(" ")}` : id;
   },
   useLocale: () => "en",
+  useFormatter: () => ({ dateTime: (date: Date) => date.toISOString().slice(0, 10) }),
 }));
 vi.mock("@/components/Panel/Panel", () => {
   const Panel = ({
@@ -196,6 +197,10 @@ function pantryIngredient(name: string, normalizedName: string): PantryIngredien
     userId: "u1",
     ingredientId: `i-${normalizedName}`,
     name,
+    amount: null,
+    unit: null,
+    expiryDate: null,
+    runOut: false,
     version: 1,
     ancestorIds: [],
     localeNames: {},
@@ -266,6 +271,18 @@ describe("MiniGroceries with a Pantry", () => {
       expect.objectContaining({ name: "eggs", amount: 2, unit: null })
     );
   });
+
+  it.each([{ runOut: true }, { expiryDate: "2000-01-01" }])(
+    "marks unavailable food in groceries under To buy (%o)",
+    (change) => {
+      pantry = [{ ...pantryIngredient("olive oil", "olive oil"), ...change }];
+      groceries = [{ id: "g1", name: "olive oil", ingredientId: "i-olive oil", isDone: false }];
+      render(<MiniGroceries open recipeId="r1" onOpenChange={() => undefined} />);
+      expect(
+        within(screen.getByTestId("to-buy-section")).getByTestId("on-the-list")
+      ).toBeInTheDocument();
+    }
+  );
 
   it("marks a kept line whose food is already on the list", () => {
     groceries = [{ id: "g1", name: "olive oil", ingredientId: "i-olive oil", isDone: false }];

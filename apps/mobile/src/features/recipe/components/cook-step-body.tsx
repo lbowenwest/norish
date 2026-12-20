@@ -1,24 +1,37 @@
 import React from "react";
 import { Text, View } from "react-native";
 import { plainText } from "@/lib/plain-text";
+import { useWindowLayout } from "@/lib/window-layout";
 import { useIntl } from "react-intl";
 
 import type { ResolvedCookingModeStep } from "@norish/shared-react/recipes";
 import { useLoadedPageRecipe, usePageIngredients } from "@norish/shared-react/recipes";
 
-import { StepChips, StepPhotos, StepText } from "./steps-section";
+import { StepIngredientsLine } from "./step-ingredients-line";
+import { StepPhotos, StepText } from "./steps-section";
 
 const STEP_TEXT = "text-foreground text-[28px] leading-[44px] font-medium tracking-[-0.3px]";
 
-/** A step's ingredient and timer chips at cook mode's size. */
-function CookStepChips({ step }: { step: ResolvedCookingModeStep }) {
+/** A step's Step Ingredients as the page lists them, at cook mode's size; unfolded
+ * they are listed apart from the step instead. */
+function CookStepIngredients({ step }: { step: ResolvedCookingModeStep }) {
   const recipe = useLoadedPageRecipe();
   const lines = usePageIngredients();
+  const { unfolded } = useWindowLayout();
 
-  return <StepChips large lines={lines} step={step} systemUsed={recipe.systemUsed ?? "metric"} />;
+  if (unfolded) return null;
+
+  return (
+    <StepIngredientsLine
+      large
+      lines={lines}
+      refs={step.stepIngredients}
+      systemUsed={recipe.systemUsed ?? "metric"}
+    />
+  );
 }
 
-/** A cook mode step at full size: heading, text, chips and photos. */
+/** A cook mode step at full size: heading, text, Step Ingredients and photos. */
 export function StepBody({ step }: { step: ResolvedCookingModeStep }) {
   const intl = useIntl();
 
@@ -33,7 +46,7 @@ export function StepBody({ step }: { step: ResolvedCookingModeStep }) {
         stepIndex={step.stepNumber - 1}
         text={step.text}
       />
-      <CookStepChips step={step} />
+      <CookStepIngredients step={step} />
       {step.images.length > 0 ? (
         <StepPhotos
           images={step.images}
@@ -45,14 +58,17 @@ export function StepBody({ step }: { step: ResolvedCookingModeStep }) {
   );
 }
 
-/** A step as its peek: two lines of text and its chips. */
+/** A step as its peek: two lines of text and its Step Ingredients line, which the peek's own
+ * press takes, so it pages to the step rather than opening the line. */
 export function PeekBody({ step }: { step: ResolvedCookingModeStep }) {
   return (
     <View className="gap-3 py-3">
       <Text className={STEP_TEXT} numberOfLines={2}>
         {plainText(step.text)}
       </Text>
-      <CookStepChips step={step} />
+      <View style={{ pointerEvents: "none" }}>
+        <CookStepIngredients step={step} />
+      </View>
     </View>
   );
 }

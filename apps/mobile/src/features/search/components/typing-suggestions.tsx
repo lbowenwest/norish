@@ -4,6 +4,7 @@ import React from "react";
 import { View } from "react-native";
 import { Card, CardRow } from "@/components/card";
 import { CardPhoto } from "@/components/card-photo";
+import { FoldColumns } from "@/components/fold-columns";
 import { HighlightedText } from "@/components/highlighted-text";
 import { Ionicons } from "@/components/icon";
 import { IngredientIcon, IngredientIconSlots } from "@/components/ingredient-icon";
@@ -177,6 +178,7 @@ function NarrowRowView({
 /** The typing state: the "Search for" row, the top recipes, and what to narrow to. Rows come with the
  * suggestions; until then the first row shows at once and skeletons stand for the rest. */
 export function TypingSuggestions({
+  bottomInset,
   text,
   loading,
   recipes,
@@ -187,6 +189,8 @@ export function TypingSuggestions({
   onFill,
   onNarrow,
 }: {
+  /** Where the rows end above a floating field and its chips; else their own end. */
+  bottomInset?: number;
   text: string;
   loading: boolean;
   recipes: RecipeDashboardDTO[];
@@ -210,7 +214,8 @@ export function TypingSuggestions({
 
   return (
     <SearchScroll
-      contentContainerClassName="gap-4.5 px-5 pt-5 pb-96"
+      bottomInset={bottomInset}
+      contentContainerClassName="gap-4.5 px-5 pt-5"
       scroll={scroll}
       testID="search-typing"
     >
@@ -224,49 +229,60 @@ export function TypingSuggestions({
           onPress={onConfirm}
         />
       </Card>
-      <SuggestionSection
-        empty={recipes.length === 0}
-        loading={loading}
-        skeleton={<SkeletonRows count={RECIPE_SUGGESTIONS} photo testID="search-recipes-loading" />}
-        title={intl.formatMessage({ id: "recipes.search.recipes" })}
-      >
-        <Card surface>
-          {recipes.map((recipe, index) => (
-            <RecipeRow
-              key={recipe.id}
-              first={index === 0}
-              recipe={recipe}
-              search={searchWords}
-              fillable={fillable}
-              onFill={onFill}
-            />
-          ))}
-        </Card>
-      </SuggestionSection>
-      <SuggestionSection
-        empty={narrowRows.length === 0}
-        loading={loading}
-        skeleton={<SkeletonRows count={3} photo={false} testID="search-narrow-loading" />}
-        title={intl.formatMessage({ id: "recipes.search.narrowTo" })}
-      >
-        <IngredientIconSlots
-          rows={narrowRows.map((row) => ({ foodId: row.kind === "ingredient" ? row.id : null }))}
-        >
-          <Card surface>
-            {narrowRows.map((row, index) => (
-              <NarrowRowView
-                key={narrowRowKey(row)}
-                first={index === 0}
-                row={row}
-                search={searchWords}
-                fillable={fillable}
-                onFill={onFill}
-                onNarrow={onNarrow}
-              />
-            ))}
-          </Card>
-        </IngredientIconSlots>
-      </SuggestionSection>
+      <FoldColumns
+        className="gap-4.5"
+        left={
+          <SuggestionSection
+            empty={recipes.length === 0}
+            loading={loading}
+            skeleton={
+              <SkeletonRows count={RECIPE_SUGGESTIONS} photo testID="search-recipes-loading" />
+            }
+            title={intl.formatMessage({ id: "recipes.search.recipes" })}
+          >
+            <Card surface>
+              {recipes.map((recipe, index) => (
+                <RecipeRow
+                  key={recipe.id}
+                  first={index === 0}
+                  recipe={recipe}
+                  search={searchWords}
+                  fillable={fillable}
+                  onFill={onFill}
+                />
+              ))}
+            </Card>
+          </SuggestionSection>
+        }
+        right={
+          <SuggestionSection
+            empty={narrowRows.length === 0}
+            loading={loading}
+            skeleton={<SkeletonRows count={3} photo={false} testID="search-narrow-loading" />}
+            title={intl.formatMessage({ id: "recipes.search.narrowTo" })}
+          >
+            <IngredientIconSlots
+              rows={narrowRows.map((row) => ({
+                foodId: row.kind === "ingredient" ? row.id : null,
+              }))}
+            >
+              <Card surface>
+                {narrowRows.map((row, index) => (
+                  <NarrowRowView
+                    key={narrowRowKey(row)}
+                    first={index === 0}
+                    row={row}
+                    search={searchWords}
+                    fillable={fillable}
+                    onFill={onFill}
+                    onNarrow={onNarrow}
+                  />
+                ))}
+              </Card>
+            </IngredientIconSlots>
+          </SuggestionSection>
+        }
+      />
     </SearchScroll>
   );
 }

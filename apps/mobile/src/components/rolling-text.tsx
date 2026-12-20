@@ -10,6 +10,8 @@ import { springTo } from "@/lib/motion/spring";
 import { toSlots } from "@norish/shared/lib/rolling-slots";
 
 const TABULAR = { fontVariant: ["tabular-nums"] } as const;
+// Digits read left to right in right-to-left locales too; a mirrored row would reverse them.
+const NUMBER_ROW = { direction: "ltr" } as const;
 
 /** A layout animation moving a character from one place and opacity to another, on the app's spring. */
 function slide(fromY: number, toY: number, fromOpacity: number, toOpacity: number) {
@@ -29,10 +31,12 @@ function Slot({
   character,
   rising,
   className,
+  maxFontSizeMultiplier,
 }: {
   character: string;
   rising: boolean;
   className: string;
+  maxFontSizeMultiplier: number | undefined;
 }) {
   const height = useSharedValue(0);
 
@@ -41,6 +45,7 @@ function Slot({
       {/* In flow, unseen: sizes the slot for the rolling characters on top. */}
       <Text
         className={`${className} opacity-0`}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
         style={TABULAR}
         onLayout={(event) => height.set(event.nativeEvent.layout.height)}
       >
@@ -49,6 +54,7 @@ function Slot({
       <Animated.Text
         key={character}
         className={`${className} absolute top-0 left-0`}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
         entering={() => {
           "worklet";
 
@@ -75,6 +81,7 @@ export function RollingText({
   slots,
   growth = "start",
   className = "",
+  maxFontSizeMultiplier,
 }: {
   value: string;
   /** Whether the value moved forward, so the characters roll up. */
@@ -85,12 +92,14 @@ export function RollingText({
   growth?: "start" | "end";
   /** The text's classes: its size, weight and colour. */
   className?: string;
+  /** The largest text scale, as React Native's `maxFontSizeMultiplier`. */
+  maxFontSizeMultiplier?: number;
 }) {
   const reduceMotion = useReducedMotion();
 
   if (reduceMotion) {
     return (
-      <Text className={className} style={TABULAR}>
+      <Text className={className} maxFontSizeMultiplier={maxFontSizeMultiplier} style={TABULAR}>
         {value}
       </Text>
     );
@@ -102,7 +111,12 @@ export function RollingText({
 
   return (
     // One label for the row: read per character it would say "five, zero".
-    <View accessible accessibilityLabel={value} className="flex-row">
+    <View
+      accessible
+      accessibilityLabel={value}
+      className="flex-row"
+      style={growth === "start" ? NUMBER_ROW : undefined}
+    >
       <LayoutAnimationConfig skipEntering>
         {characters.map((character, index) => (
           <Slot
@@ -111,6 +125,7 @@ export function RollingText({
             key={growth === "end" ? index : characters.length - index}
             character={character}
             className={className}
+            maxFontSizeMultiplier={maxFontSizeMultiplier}
             rising={rising}
           />
         ))}

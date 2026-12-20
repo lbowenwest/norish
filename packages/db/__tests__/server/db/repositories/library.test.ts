@@ -13,9 +13,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { LibraryListParams } from "@norish/db/repositories/library";
 import type { RecipeListContext } from "@norish/db/repositories/recipes";
 import { ServerConfigKeys } from "@norish/config/zod/server-config";
+import { withSnapshot } from "@norish/db/drizzle";
 import { addRecipeToCookbook, createCookbook } from "@norish/db/repositories/cookbooks";
 import { listLibrary } from "@norish/db/repositories/library";
-import { deleteRecipeById, listRecipes } from "@norish/db/repositories/recipes";
+import { listPantryIngredientsByHousehold } from "@norish/db/repositories/pantry";
+import { deleteRecipeById, listRecipes, pantryFactsOf } from "@norish/db/repositories/recipes";
 import { deleteConfig, setConfig } from "@norish/db/repositories/server-config";
 import {
   cookbooks as cookbooksTable,
@@ -435,7 +437,7 @@ describe("the Library union", () => {
       for (const sortBeatsRank of [false, true]) {
         const result = await listLibrary(viewer(ownerId), {
           ...base,
-          pantryOnly: true,
+          pantryToday: "2026-12-13",
           sortMode: "titleAsc",
           sortBeatsRank,
         });
@@ -460,7 +462,7 @@ describe("the Library union", () => {
         { categories: ["Dinner"] as const },
         { tags: ["vegetarian"] },
         { favoritesOnly: true },
-        { pantryOnly: true },
+        { pantryToday: "2026-12-13" },
       ]) {
         const result = await listLibrary(viewer(ownerId), { ...base, ...params });
 
@@ -525,9 +527,15 @@ describe("the Library union", () => {
         }))
       );
 
-      async function recipe(name: string, lines: Array<[string[], "together" | "alternatives"?]>) {
-        const made = await createTestRecipe(ownerId, { name });
+      const book = await createCookbook({ userId: ownerId, title: "At home" });
 
+      async function recipe(name: string, lines: Array<[string[], "together" | "alternatives"?]>) {
+        const made = await createTestRecipe(ownerId, {
+          name,
+          createdAt: new Date("2026-01-01T12:00:00Z"),
+        });
+
+        await addRecipeToCookbook(book.id, made.id);
         await insertTestRecipeLine({ recipeId: made.id, name: "# For the pan" });
 
         for (const [foods, joined] of lines) {
@@ -536,18 +544,20 @@ describe("the Library union", () => {
             foods.map((name) => food[name]!.aliasId)
           );
         }
+
+        return made.id;
       }
 
       // Red onion covers onion; a line of alternatives needs any one of them.
       await recipe("Covered", [[["onion"]], [["butter", "olive oil"], "alternatives"]]);
-      await recipe("Missing salt", [[["onion"]], [["salt"]]]);
+      const missing = await recipe("Missing garlic", [[["onion"]], [["black garlic"]]]);
       await recipe("Needs both", [[["olive oil", "salt"], "together"]]);
       // Garlic never covers a kind of it.
       await recipe("Wrong kind", [[["black garlic"]]]);
       await recipe("Names no food", []);
 
       const household = viewer(ownerId);
-      const result = await listLibrary(household, { ...base, pantryOnly: true });
+      const result = await listLibrary(household, { ...base, pantryToday: "2026-12-13" });
       const coverage = result.items.map((item) =>
         item.kind === "recipe" ? [item.recipe.name, item.recipe.pantryCoverage] : []
       );
@@ -555,7 +565,7 @@ describe("the Library union", () => {
       // Nothing at home, or no food named, leaves a recipe out.
       expect(coverage).toEqual([
         ["Covered", 1],
-        ["Missing salt", 0.5],
+        ["Missing garlic", 0.5],
       ]);
       expect(result.total).toBe(2);
 
@@ -572,12 +582,127 @@ describe("the Library union", () => {
         undefined,
         undefined,
         undefined,
-        { pantryOnly: true }
+        { pantryToday: "2026-12-13", cookbookId: book.id }
       );
 
       expect(members.recipes.map((recipe) => [recipe.name, recipe.pantryCoverage])).toEqual(
         coverage
       );
+
+      await recipe("Together", [[["butter", "onion"], "together"]]);
+      await recipe("Missing partner", [[["butter", "garlic"], "together"]]);
+      await recipe("Today", [[["butter", "salt"], "alternatives"], [["black garlic"]]]);
+      const tied = await recipe("Second onion", [[["onion"]], [["black garlic"]]]);
+      await recipe("Expired", [[["garlic"]]]);
+      await recipe("Empty", [[["black garlic"]]]);
+      await recipe("Two lines", [[["onion"]], [["onion"]], [["garlic"]]]);
+      await db
+        .update(pantryIngredients)
+        .set({ expiryDate: "2026-12-12" })
+        .where(eq(pantryIngredients.ingredientId, food.garlic!.ingredientId));
+      async function stock(name: string, expiryDate: string | null, runOut = false) {
+        await db.insert(pantryIngredients).values({
+          householdId: household.householdId,
+          userId: ownerId,
+          ingredientId: food[name]!.ingredientId,
+          ingredientAliasId: food[name]!.aliasId,
+          expiryDate,
+          runOut,
+        });
+      }
+      await stock("red onion", "2026-12-16");
+      await stock("red onion", "2026-12-17");
+      await stock("butter", "2026-12-13");
+      await stock("salt", "2026-12-20");
+      await stock("black garlic", null, true);
+
+      // The recipes tied on score, share and date straddle a page boundary.
+      const limit = 5;
+      const tie =
+        missing < tied ? ["Missing garlic", "Second onion"] : ["Second onion", "Missing garlic"];
+      const expected = ["Covered", "Two lines", "Together", "Today", ...tie, "Needs both"];
+      const pages: string[] = [];
+      const memberPages: string[] = [];
+      for (let offset = 0; offset < expected.length; offset += limit) {
+        const filter = { pantryToday: "2026-12-13" };
+        const page = await listLibrary(household, { ...base, ...filter, limit, offset });
+        const membersPage = await listRecipes(
+          household,
+          limit,
+          offset,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { ...filter, cookbookId: book.id }
+        );
+        expect(page.total).toBe(expected.length);
+        expect(membersPage.total).toBe(expected.length);
+        pages.push(...titles(page.items));
+        memberPages.push(...membersPage.recipes.map((row) => row.name));
+      }
+      expect(pages).toEqual(expected);
+      expect(memberPages).toEqual(expected);
+      // The card says which entry ranked the recipe up, a kind of the line's food included.
+      const all = await listLibrary(household, { ...base, pantryToday: "2026-12-13", limit: 20 });
+      const ranked = new Map(
+        all.items.flatMap((item) =>
+          item.kind === "recipe" ? [[item.recipe.name, item.recipe.pantryExpiring]] : []
+        )
+      );
+
+      const onion = { name: "red onion", localeNames: {}, expiryDate: "2026-12-16" };
+      const butter = { name: "butter", localeNames: {}, expiryDate: "2026-12-13" };
+
+      expect(Object.fromEntries(ranked)).toEqual({
+        Covered: butter,
+        "Two lines": onion,
+        Together: butter,
+        Today: butter,
+        "Second onion": onion,
+        "Missing garlic": onion,
+        // Salt is at home, not expiring within the week.
+        "Needs both": undefined,
+      });
+      const viaBook = await listRecipes(
+        household,
+        50,
+        0,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { pantryToday: "2026-12-13", cookbookId: book.id }
+      );
+
+      expect(
+        Object.fromEntries(viaBook.recipes.map((card) => [card.name, card.pantryExpiring]))
+      ).toEqual(Object.fromEntries(ranked));
+
+      // A housemate uses everything up after the ranking read: the reason is still the ranked one.
+      const facts = await withSnapshot(async (tx) => {
+        await listPantryIngredientsByHousehold(household.householdId, tx);
+        await db
+          .update(pantryIngredients)
+          .set({ runOut: true, expiryDate: null })
+          .where(eq(pantryIngredients.householdId, household.householdId));
+
+        return await pantryFactsOf(
+          [{ id: tied, share: 0.5, score: 4 }],
+          { householdId: household.householdId, today: "2026-12-13" },
+          tx
+        );
+      });
+
+      expect(facts.get(tied)).toEqual({ pantryCoverage: 0.5, pantryExpiring: onion });
     });
   });
 

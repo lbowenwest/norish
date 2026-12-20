@@ -1,42 +1,59 @@
 "use client";
 
-import { ReadonlyRecipeNotes } from "@/features/recipes/components/read-only";
-import { Card } from "@heroui/react";
-import { useTranslations } from "next-intl";
+import { NotesTextCard } from "@/features/recipes/components/read-only/section-cards";
+import { SectionFrame } from "@/features/recipes/components/read-only/section-frame";
+import { useFormatter, useTranslations } from "next-intl";
 
-import { useHiddenItemVisibility } from "@norish/shared-react/reader";
-import { usePageRecipe } from "@norish/shared-react/recipes";
+import type { RecipeField } from "@norish/shared-react/recipes";
+import {
+  ratingSummary,
+  useLoadedPageRecipe,
+  useRatingQuery,
+  useRatingsMutation,
+} from "@norish/shared-react/recipes";
+import StarRating from "@norish/ui/star-rating";
 
-/**
- * Whether the notes section has anything to show: a stored note, for a
- * reader who has not hidden notes. The page layouts read this too, so the
- * rules they draw between sections come from the same answer the card
- * itself renders by — the same shape Recipe Provenance and Nutrition
- * Information already follow.
- */
-export function useNotesSectionVisible(): boolean {
-  const recipe = usePageRecipe();
-  const { showNotes } = useHiddenItemVisibility();
-
-  return Boolean(recipe?.notes) && showNotes;
-}
-
-/** The notes card, on both recipe pages. */
-export default function NotesCard() {
-  const recipe = usePageRecipe();
+/** The reader's own stars at the start, the average and count at the end. */
+function RatingRow({ recipeId }: { recipeId: string }) {
+  const { userRating, averageRating, ratingCount, isLoading } = useRatingQuery(recipeId);
+  const { rateRecipe, isRating } = useRatingsMutation();
   const t = useTranslations("recipes.detail");
-  const isVisible = useNotesSectionVisible();
-
-  if (!recipe?.notes || !isVisible) return null;
+  const format = useFormatter();
+  const summary = ratingSummary({ averageRating, ratingCount }, (value, options) =>
+    format.number(value, options)
+  );
 
   return (
-    <Card className="rounded-2xl">
-      <Card.Header className="flex-row items-center justify-between px-6 pt-6 text-left">
-        <h2 className="text-lg font-semibold">{t("notes")}</h2>
-      </Card.Header>
-      <Card.Content className="p-6 pt-0">
-        <ReadonlyRecipeNotes notes={recipe.notes} />
-      </Card.Content>
-    </Card>
+    <div
+      aria-label={t("rating")}
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+      data-testid="recipe-rating"
+      role="group"
+    >
+      <StarRating
+        allowClear={userRating !== null}
+        isLoading={isRating || isLoading}
+        value={userRating}
+        onChange={(rating) => rateRecipe(recipeId, rating)}
+      />
+      {summary && (
+        <span className="text-muted ms-auto text-sm" data-slot="rating-summary">
+          {t.rich("ratingSummary", {
+            ...summary,
+            b: (chunks) => <b className="text-foreground font-semibold">{chunks}</b>,
+          })}
+        </span>
+      )}
+    </div>
   );
+}
+
+/** Notes with the rating under them; without notes the rating is its own card. */
+export default function NotesCard({ fields }: { fields: readonly RecipeField[] }) {
+  const recipe = useLoadedPageRecipe();
+  const rating = fields.includes("rating") ? <RatingRow recipeId={recipe.id} /> : null;
+
+  if (!fields.includes("notes")) return <SectionFrame testId="rating-card">{rating}</SectionFrame>;
+
+  return <NotesTextCard notes={recipe.notes ?? ""}>{rating}</NotesTextCard>;
 }

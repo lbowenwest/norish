@@ -1,26 +1,29 @@
-import { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
-import { initialWindowMetrics } from "react-native-safe-area-context";
+import { useEffect } from "react";
+import { useAnimatedScrollHandler, useDerivedValue, useSharedValue } from "react-native-reanimated";
+import { useWindowInsets, useWindowLayout } from "@/lib/window-layout";
 
-/** The native bar's height under the status bar (54 pt on an iPhone, the only device the app
- * runs on): fixed, as the measured header height arrives a few renders late. */
-const BAR_HEIGHT = 54;
-
-/** Where the bar ends, from the window's inset: a screen's measured one reads 0 on its first
- * frame, and an offset taken then drops the Groceries switch by the status bar's height. */
-const BAR_BOTTOM = (initialWindowMetrics?.insets.top ?? 0) + BAR_HEIGHT;
-
-/** A tab's list scroll, wired once: `onScroll` goes on a ScrollView (`CardList` sets `offset` from its
- * own), and `offset` (points scrolled past the rest under the bar, on the UI thread) drives the title. */
+/** A tab's list scroll, wired once: `onScroll` goes on a ScrollView (`CardList` sets `scrolled` from
+ * its own), and `offset` (points scrolled past the rest under the bar, on the UI thread) drives the title. */
 export function useTabScroll() {
-  const barBottom = BAR_BOTTOM;
-  const offset = useSharedValue(0);
+  // The window's inset and a fixed bar, as the measured header height reads 0 on its first frame.
+  const barBottom = useWindowInsets().top + useWindowLayout().barHeight;
+  const bar = useSharedValue(barBottom);
+  // The list's own offset, or null at rest; an automatic inset rests the list at minus the bar's bottom.
+  const scrolled = useSharedValue<number | null>(null);
+  // The offset follows the bar, which a fold or a turn can move without the list scrolling.
+  const offset = useDerivedValue(() => {
+    const y = scrolled.get();
 
-  const onScroll = useAnimatedScrollHandler((event) => {
-    // An automatic inset rests the list at minus the bar's bottom.
-    offset.set(event.contentOffset.y + barBottom);
+    return y === null ? 0 : y + bar.get();
   });
 
-  return { offset, onScroll, barBottom };
+  useEffect(() => bar.set(barBottom), [bar, barBottom]);
+
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrolled.set(event.contentOffset.y);
+  });
+
+  return { offset, scrolled, onScroll, barBottom };
 }
 
 export type TabScroll = ReturnType<typeof useTabScroll>;

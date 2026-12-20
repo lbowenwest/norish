@@ -14,6 +14,5 @@ appId: dev.norish.app
 - tapOn:
     id: connect-server-url
 - inputText: ${NORISH_CONNECT_URL}
-- hideKeyboard
-- tapOn:
-    id: connect-submit
+# The keyboard's Go submits. Hiding it would also submit on the iPhone Duo, taking the button away.
+- pressKey: Enter

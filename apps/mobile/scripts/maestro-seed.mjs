@@ -37,6 +37,7 @@ const CATALOGUE = [
   "< en:poultry\nen: chicken",
   "< en:chicken\nen: chicken thighs",
   "basil",
+  "bread",
   "egg, eggs",
   "flour",
   "butter",
@@ -158,7 +159,7 @@ export function seeder({ trpc, query }) {
         });
       }
 
-      for (const { id } of await query("pantry.list")) await trpc("pantry.remove", { id });
+      for (const { id } of await query("pantry.entries")) await trpc("pantry.remove", { id });
 
       for (const { id, version } of await query("calendar.listItems", plannedRange())) {
         await trpc("calendar.deleteItem", { itemId: id, version });
@@ -192,14 +193,18 @@ export function seeder({ trpc, query }) {
         "API keys"
       ),
     // A recipe as the recipe form saves one; answers its id.
-    /** @param {{ name: string, ingredients?: string[], steps?: string[], tags?: string[], categories?: string[], minutes?: number }} recipe */
+    // `uses[i]` lists the ingredient lines (by index) step i uses, as its Step Ingredients.
+    /** @param {{ name: string, ingredients?: string[], steps?: string[], uses?: number[][], tags?: string[], categories?: string[], minutes?: number, notes?: string, calories?: number }} recipe */
     async createRecipe({
       name,
       ingredients = [],
       steps = [],
+      uses = [],
       tags = [],
       categories = [],
       minutes,
+      notes,
+      calories,
     }) {
       // The form's save only attaches entries the list has, so the entries are made first.
       for (const tag of tags) await trpc("lists.add", { kind: "tag", name: tag });
@@ -212,6 +217,8 @@ export function seeder({ trpc, query }) {
         systemUsed: "metric",
         servings: 2,
         ...(minutes && { totalMinutes: minutes }),
+        ...(notes && { notes }),
+        ...(calories && { calories, fat: "10", carbs: "20", protein: "5" }),
         recipeIngredients: ingredients.map((text, order) => {
           // The shipped units map, as the form's save reads a line.
           const line = parseIngredientLine(text, units);
@@ -225,7 +232,15 @@ export function seeder({ trpc, query }) {
             order,
           };
         }),
-        steps: steps.map((step, order) => ({ step, order, systemUsed: "metric" })),
+        steps: steps.map((step, order) => ({
+          step,
+          order,
+          systemUsed: "metric",
+          stepIngredients: (uses[order] ?? []).map((ingredientOrder) => ({
+            ingredientOrder,
+            share: 1,
+          })),
+        })),
         tags: tags.map((tag) => ({ name: tag })),
         cuisines: [],
         categories,
@@ -383,19 +398,46 @@ export function seeder({ trpc, query }) {
     },
     // The same for the Pantry's foods.
     pantryNames: ({ min = 0, max = Infinity } = {}) =>
-      namesOnceThere(async () => (await query("pantry.list")).map((item) => item.name), {
+      namesOnceThere(async () => (await query("pantry.entries")).map((item) => item.name), {
         min,
         max,
       }),
-    // A food another member keeps in the Pantry, as typed.
-    addPantry: ({ name }) => trpc("pantry.add", { name }),
+    // A food another member keeps in the Pantry, as typed: its `amount`, expiring `days` from
+    // today, or used up where `runOut`.
+    async addPantry({ name, amount, days, runOut }) {
+      const id = randomUUID();
+      const expiryDate = days === undefined ? undefined : dateKey(addDays(new Date(), days));
+
+      await trpc("pantry.add", { id, name, amount, expiryDate });
+      if (!runOut) return;
+      const { version } = (await query("pantry.entries")).find((entry) => entry.id === id);
+
+      await trpc("pantry.saveFood", { id, entries: [{ id, version, used: true }] });
+    },
+    // The entries of the food `name` once it has one and each is `runOut`, or has not.
+    async pantryEntries(name, runOut) {
+      let entries = [];
+
+      await namesOnceThere(
+        async () => {
+          entries = (await query("pantry.entries")).filter(
+            (entry) => entry.name.toLowerCase() === name.toLowerCase()
+          );
+
+          return entries.every((entry) => entry.runOut === runOut) ? entries : [];
+        },
+        { min: 1 }
+      );
+
+      return entries;
+    },
     // How the Pantry holds a food kept from the catalogue (the one `search` names exactly) and one kept as typed.
     async pantryKept(search, custom, min) {
       const entries = [];
 
       await namesOnceThere(
         async () => {
-          entries.splice(0, entries.length, ...(await query("pantry.list")));
+          entries.splice(0, entries.length, ...(await query("pantry.entries")));
 
           return entries;
         },

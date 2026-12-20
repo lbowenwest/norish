@@ -12,3 +12,28 @@ export function TabListMarker({ children }: { children: ReactElement }) {
     </ScrollViewMarker>
   );
 }
+
+/** Cook mode's steps draw their own fades, so no edge of their scroll views gets the system effect. */
+export function PlainEdgesMarker({ children }: { children: ReactElement }) {
+  return (
+    <ScrollViewMarker
+      scrollEdgeEffects={{ bottom: "hidden", left: "hidden", right: "hidden", top: "hidden" }}
+      style={{ flex: 1 }}
+    >
+      {children}
+    </ScrollViewMarker>
+  );
+}
+
+/** iOS's own edge effects for a page whose photo starts at the screen's top: crisp at rest, blurred once
+ * scrolled. React Native reuses scroll views with the last page's effect, reset only by an edge named here. */
+export function PhotoPageMarker({ children }: { children: ReactElement }) {
+  return (
+    <ScrollViewMarker
+      scrollEdgeEffects={{ left: "hidden", right: "hidden", top: "automatic" }}
+      style={{ flex: 1 }}
+    >
+      {children}
+    </ScrollViewMarker>
+  );
+}

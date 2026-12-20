@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
 } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 import { GlassCloseButton } from "@/components/glass";
 import { settleTo } from "@/lib/motion/settle-to";
+import { useWindowInsets, useWindowLayout, useWindowSize } from "@/lib/window-layout";
 import { VideoView } from "expo-video";
 
 import type { Item } from "../utils/hero-items";
@@ -24,7 +24,7 @@ function ViewerVideo({
   item: Extract<Item, { kind: "video" }>;
   active: boolean;
 }) {
-  const { width, height } = useWindowDimensions();
+  const { width, height } = useWindowSize();
   const player = useServerVideoPlayer(item.path, (created) => {
     created.loop = true;
   });
@@ -51,8 +51,9 @@ export function MediaViewer({
   label: string;
   onClose: () => void;
 }) {
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowSize();
+  const insets = useWindowInsets();
+  const { barSide, sideBar, sideBarClose } = useWindowLayout();
   const reduceMotion = useReducedMotion();
   const [page, setPage] = useState(start);
   const [zoomed, setZoomed] = useState(false);
@@ -125,7 +126,7 @@ export function MediaViewer({
           <View
             className="absolute inset-x-0 flex-row items-center justify-between px-5"
             pointerEvents="box-none"
-            style={{ top: insets.top + 6 }}
+            style={{ top: insets.top + 6, ...barSide.padding(20 + sideBar) }}
           >
             <View className="size-10" />
             <Text
@@ -134,12 +135,26 @@ export function MediaViewer({
             >
               {counterLabel(page, items.length)}
             </Text>
-            <GlassCloseButton
-              color="accent-foreground"
-              testID="media-viewer-close"
-              onPress={() => close()}
-            />
+            {sideBarClose ? (
+              <View className="size-10" />
+            ) : (
+              <GlassCloseButton
+                color="accent-foreground"
+                testID="media-viewer-close"
+                onPress={() => close()}
+              />
+            )}
           </View>
+          {/* Beside a side bar the Close sits in it, under the status, where cook mode's does. */}
+          {sideBarClose ? (
+            <View className="absolute" style={sideBarClose}>
+              <GlassCloseButton
+                color="accent-foreground"
+                testID="media-viewer-close"
+                onPress={() => close()}
+              />
+            </View>
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </View>

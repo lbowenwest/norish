@@ -190,7 +190,7 @@ test("moving from a recipe to its editor slides the page", async ({ page }) => {
   );
   await page.goto(`/recipes/${id}`);
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "Actions" }).first().click();
+  await page.getByRole("button", { name: "Actions" }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(page.getByRole("menu")).toHaveCount(0);
   menuGone();
@@ -290,15 +290,19 @@ test("going back returns a page to where it was left, and a tab starts it at the
     await expect(page).toHaveURL(/\/recipes\//);
     await expect.poll(scrollY).toBe(0);
 
-    await page.evaluate(() => window.scrollTo(0, 200));
-    await expect.poll(scrollY).toBe(200);
+    // The skeleton is taller than this bare recipe, so wait for the recipe itself.
+    await expect(
+      page.getByRole("heading", { level: 1, name }).filter({ visible: true })
+    ).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 100));
+    await expect.poll(scrollY).toBe(100);
     await tab("Groceries");
     await expect(page).toHaveURL(/\/groceries$/);
     await expect.poll(scrollY).toBe(0);
 
     await page.goBack();
     await expect(page).toHaveURL(/\/recipes\//);
-    await expect.poll(scrollY).toBe(200);
+    await expect.poll(scrollY).toBe(100);
 
     await page.getByRole("link", { name: "Back to library" }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -344,7 +348,7 @@ test("a back link returns a recipe to where it was scrolled, also when the recip
     await expect(page).toHaveURL(/\/cookbooks\//);
     await expect.poll(scrollY).toBe(0);
 
-    // A slow recipe arrives as its loading.tsx skeleton first, too short to scroll back into.
+    // A slow recipe arrives as its loading.tsx skeleton first, whose heights are not the page's.
     await page.route(
       (url) => url.pathname === `/recipes/${id}` && url.searchParams.has("_rsc"),
       async (route) => {

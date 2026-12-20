@@ -7,6 +7,7 @@ import { primaryRecipeImage } from "../../lib/recipe-media";
 import { ExtraNutrientsSchema } from "../nutrients";
 import { CuisineSummarySchema } from "./cuisine";
 import { StoredCategoryNameSchema } from "./list-entry";
+import { PantryExpiringSchema } from "./pantry";
 import { RecipeImagesArraySchema, RecipeImageSchema } from "./recipe-images";
 import {
   RecipeIngredientInputBaseSchema,
@@ -79,6 +80,9 @@ export const RecipeDashboardSchema = RecipeSelectBaseSchema.omit({
     .describe(
       "Share of the recipe's ingredient lines the household's pantry covers, 0 to 1. Only lists filtered to the pantry in the app carry it."
     ),
+  pantryExpiring: PantryExpiringSchema.optional().describe(
+    "The pantry entry that ranks the recipe up, the soonest of its lines to expire within a week. Only lists filtered to the pantry in the app carry it."
+  ),
 });
 
 /**
@@ -144,6 +148,7 @@ export const RecipeNutritionEstimateSchema = z.object({
 });
 
 export const FullRecipeSchema = RecipeSelectBaseSchema.extend({
+  siteIcon: z.string().nullable().default(null),
   recipeIngredients: z.array(RecipeIngredientsWithIdSchema),
   steps: z.array(StepOutputSchema).default([]),
   tags: z.array(TagSummarySchema).default([]),

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PantryIngredientDto } from "@norish/shared/contracts";
 import {
-  mergePantryAdded,
+  mergePantryEntry,
   mergePantryRemoved,
   usePantryQuery,
 } from "@norish/shared-react/groceries";
@@ -31,9 +31,12 @@ const server = vi.hoisted(() => ({ items: (): PantryIngredientDto[] => [] }));
 vi.mock("../../trpc", () => ({
   useTRPC: () => ({
     pantry: {
-      list: {
-        queryOptions: () => ({ queryKey: ["pantry", "list"], queryFn: async () => server.items() }),
-        queryKey: () => ["pantry", "list"],
+      entries: {
+        queryOptions: () => ({
+          queryKey: ["pantry", "entries"],
+          queryFn: async () => server.items(),
+        }),
+        queryKey: () => ["pantry", "entries"],
       },
     },
   }),
@@ -44,7 +47,8 @@ function Probe({ name }: { name: string }) {
 
   return (
     <span data-testid="pantry">
-      {pantryIngredientFor(items, { ingredientName: name })?.name ?? "not in the pantry"}
+      {pantryIngredientFor("2026-12-13", items, { ingredientName: name })?.name ??
+        "not in the pantry"}
     </span>
   );
 }
@@ -60,20 +64,40 @@ function StatusProbe() {
   );
 }
 
-describe("mergePantryAdded / mergePantryRemoved", () => {
+describe("mergePantryEntry / mergePantryRemoved", () => {
   it("adds an item once, however often it is announced", () => {
-    const once = mergePantryAdded([], OLIVE);
+    const once = mergePantryEntry([], OLIVE);
 
     expect(once).toEqual([OLIVE]);
-    expect(mergePantryAdded(once, OLIVE)).toBe(once);
-    expect(mergePantryAdded(once, SALT)).toEqual([OLIVE, SALT]);
+    expect(mergePantryEntry(once, OLIVE)).toBe(once);
+    expect(mergePantryEntry(once, SALT)).toEqual([OLIVE, SALT]);
   });
 
   it("lets the announced row replace the tentative one it echoes", () => {
     const tentative = { ...OLIVE, userId: "", ingredientId: "" };
-    const merged = mergePantryAdded([tentative], OLIVE);
+    const merged = mergePantryEntry([tentative], OLIVE);
 
     expect(merged).toEqual([OLIVE]);
+  });
+
+  it("takes an update once, and keeps it when an older one or the add comes after it", () => {
+    const newer = { ...OLIVE, amount: 3, version: 3 };
+    const older = { ...OLIVE, amount: 2, version: 2 };
+    const once = mergePantryEntry([OLIVE, SALT], newer);
+
+    expect(once).toEqual([newer, SALT]);
+    expect(mergePantryEntry(once, { ...newer })).toBe(once);
+    expect(mergePantryEntry(once, older)).toBe(once);
+    expect(mergePantryEntry(once, OLIVE)).toBe(once);
+  });
+
+  it("leaves out an entry that is gone, unless a read brought it back", () => {
+    const gone = new Set(["olive"]);
+    const newer = { ...OLIVE, version: 2 };
+    const held = [SALT];
+
+    expect(mergePantryEntry(held, OLIVE, gone)).toBe(held);
+    expect(mergePantryEntry([OLIVE], newer, gone)).toEqual([newer]);
   });
 
   it("removes by id, and removing what is gone changes nothing", () => {
@@ -157,7 +181,7 @@ describe("usePantryQuery", () => {
     await waitFor(() => expect(screen.getByTestId("pantry-status").textContent).toBe("known"));
 
     down = true;
-    await client.refetchQueries({ queryKey: ["pantry", "list"] });
+    await client.refetchQueries({ queryKey: ["pantry", "entries"] });
 
     expect(screen.getByTestId("pantry-status").textContent).toBe("known");
   });

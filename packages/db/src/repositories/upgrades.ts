@@ -1,18 +1,5 @@
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  ilike,
-  inArray,
-  isNotNull,
-  isNull,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { DbTransaction } from "@norish/db/drizzle";
@@ -45,6 +32,7 @@ import { entryFold } from "@norish/shared/lib/fold-name";
 import { sharesCopied } from "@norish/shared/lib/recipe-nutrition";
 
 import { assertOwnReferences } from "./household-rows";
+import { lockTree } from "./ingredient-tree-lock";
 import {
   findFoldedTwinTx,
   householdTwinFoldsTx,
@@ -55,6 +43,7 @@ import {
   setEntryFoldTx,
   takeOverHouseholdTwinsTx,
 } from "./list-entries";
+import { movePantryRowsTx, readPantryMoveRowsTx } from "./pantry";
 
 /** What the boot upgrades from older releases (startup/upgrades) read and write. */
 
@@ -182,41 +171,28 @@ export async function listPantryIngredientsWithoutSpelling(): Promise<
 }
 
 /**
- * Point a Pantry Ingredient at its food. A household holding that food already held it twice, as
- * two names that fold alike, so the second row goes.
+ * Point a Pantry Ingredient at its food, folding it into any entries the household already holds
+ * for that food (ADR-0036). A move, so it holds the tree lock.
  */
 export async function setPantryIngredientFood(id: string, food: IngredientRef): Promise<void> {
   await db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ householdId: pantryIngredients.householdId })
-      .from(pantryIngredients)
-      .where(and(eq(pantryIngredients.id, id), isNull(pantryIngredients.ingredientAliasId)));
+    await lockTree(tx);
+    const rows = await readPantryMoveRowsTx(
+      tx,
+      and(eq(pantryIngredients.id, id), isNull(pantryIngredients.ingredientAliasId))
+    );
 
-    if (!row) return;
-
-    const [held] = await tx
-      .select({ id: pantryIngredients.id })
-      .from(pantryIngredients)
-      .where(
-        and(
-          eq(pantryIngredients.householdId, row.householdId),
-          eq(pantryIngredients.ingredientId, food.ingredientId),
-          ne(pantryIngredients.id, id)
-        )
-      );
-
-    if (held) await tx.delete(pantryIngredients).where(eq(pantryIngredients.id, id));
-    else {
-      await assertOwnReferences(
-        row.householdId,
-        { ingredientIds: [food.ingredientId], ingredientAliasIds: [food.aliasId] },
-        tx
-      );
-      await tx
-        .update(pantryIngredients)
-        .set({ ingredientAliasId: food.aliasId, ingredientId: food.ingredientId })
-        .where(eq(pantryIngredients.id, id));
-    }
+    if (!rows[0]) return;
+    await assertOwnReferences(
+      rows[0].householdId,
+      { ingredientIds: [food.ingredientId], ingredientAliasIds: [food.aliasId] },
+      tx
+    );
+    await movePantryRowsTx(tx, rows, (row) => ({
+      householdId: row.householdId,
+      ingredientId: food.ingredientId,
+      ingredientAliasId: food.aliasId,
+    }));
   });
 }
 

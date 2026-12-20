@@ -16,7 +16,7 @@ import {
   clearAIFlagUnlessOpen,
   findMintHolding,
   flagUnderOpenChange,
-  isInAnyPantry,
+  isKeptByAPerson,
   listAIChanges,
   lockAIChange,
   noteSpellingRemovalLeft,
@@ -37,7 +37,6 @@ import {
   wasParentUndone,
   wasSpellingUndone,
 } from "@norish/db/repositories/ingredient-ai-changes";
-import { findLocaleNames } from "@norish/db/repositories/ingredient-aliases";
 import {
   deleteCatalogueAlias,
   deleteCatalogueIngredient,
@@ -49,6 +48,7 @@ import {
 } from "@norish/db/repositories/ingredient-catalogue";
 import { findRowsNamingSpellings } from "@norish/db/repositories/ingredient-cleanup";
 import { addToJunkPile, takeOffJunkPile } from "@norish/db/repositories/ingredient-junk-pile";
+import { findLocaleNames } from "@norish/db/repositories/ingredient-locale-names";
 import {
   closesCycle,
   countAliasesOf,
@@ -56,7 +56,6 @@ import {
   insertCatalogueIngredient,
   lockFoods,
   lockIngredients,
-  lockTree,
   mergeCatalogueIngredients,
   moveCatalogueAlias,
   setCatalogueIngredientParent,
@@ -280,7 +279,7 @@ export async function splitByAI(
 
 /**
  * Delete a food AI says is not a food, its rows keeping their text and its spellings piled; one a
- * Pantry Ingredient names is kept flagged, and one whose deletion a person undid is kept.
+ * Pantry Ingredient names or a Barcode teaches is kept flagged, and one whose deletion a person undid is kept.
  */
 export async function deleteByAI(ingredientId: string): Promise<ApplyOutcome | "kept"> {
   let piled = 0;
@@ -294,7 +293,7 @@ export async function deleteByAI(ingredientId: string): Promise<ApplyOutcome | "
 
     if (!food) return "gone";
     if (!isOverriding() && (await wasDeletionUndone(tx, ingredientId))) return "undone";
-    if (await isInAnyPantry(tx, ingredientId)) {
+    if (await isKeptByAPerson(tx, ingredientId)) {
       await refreshAIFlag(tx, ingredientId, { unsure: true, reason: "ai-junk" });
 
       return "kept";
@@ -540,9 +539,8 @@ export async function listAIChangesFor(actor: CatalogueActor): Promise<AIChangeI
   });
 }
 
-/** The change, locked after the tree lock as every catalogue edit takes them, if the actor may act on it. */
+/** The change, locked under `inEdit`'s tree lock, if the actor may act on it. */
 async function lockChangeFor(tx: DbTransaction, actor: CatalogueActor, changeId: string) {
-  await lockTree(tx);
   const change = await lockAIChange(tx, actor, changeId);
 
   if (!change) throw new CatalogueEditError("not-found");

@@ -13,7 +13,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 
 import type { AIE2EStack } from "./fixture";
 import { clearDevicePreferences, setDevicePreferences } from "../harness/device-preferences";
-import { waitForRecipe } from "../harness/recipes";
+import { openTab, waitForRecipe } from "../harness/recipes";
 import { callTrpc } from "../harness/trpc";
 import { expect, test } from "./fixture";
 import { setAutomaticEnrichment } from "./recipe-enrichment-support";
@@ -160,7 +160,7 @@ test.afterAll(async () => {
 test("the Glance Bar answers above the fold and the cards follow cooking order", async () => {
   await page.goto(`/recipes/${recipeId}`);
 
-  const glanceBar = page.getByTestId("glance-bar");
+  const glanceBar = page.getByTestId("glance-bar").filter({ visible: true });
 
   await expect(glanceBar).toBeVisible();
   await expect(glanceBar).toContainText("45m");
@@ -173,27 +173,30 @@ test("the Glance Bar answers above the fold and the cards follow cooking order",
   expect(barBox).not.toBeNull();
   expect(barBox!.y + barBox!.height).toBeLessThan(PHONE_VIEWPORT.height);
 
-  // Card order on the phone tree (the hidden desktop tree keeps its own
-  // headings, so only visible ones count). No notes and no provenance are
-  // stored, so neither card renders — a bare section is a shorter page. The
-  // cookbooks card is absent for the same reason: it states a fact when there
-  // is one, and this recipe is in no cookbook.
-  await expect(page.locator("h2:visible")).toHaveText([
+  // Visible ones only: the hidden desktop tree has its own tabs. The recipe has no notes,
+  // provenance or cookbook, so Info draws the rating, nutrition, category and credits cards.
+  await expect(page.getByRole("tab").filter({ visible: true })).toHaveText([
     "Ingredients",
     "Steps",
-    "Cooking time",
-    "Nutrition",
-    "Source",
+    "Info",
   ]);
+  await expect(page.getByTestId("ingredients-card").filter({ visible: true })).toBeVisible();
+  for (const card of ["steps-card", "rating-card", "nutrition-card", "credits-card"]) {
+    await expect(page.getByTestId(card).filter({ visible: true })).toHaveCount(0);
+  }
+
+  await openTab(page, "Info");
+  await expect(page.locator("h2:visible")).toHaveText(["Nutrition"]);
+  for (const card of ["rating-card", "classification-card", "credits-card"]) {
+    await expect(page.getByTestId(card).filter({ visible: true })).toBeVisible();
+  }
+  await openTab(page, "Ingredients");
 });
 
 test("the cook pill stays reachable at full scroll and covers neither nav nor timers", async () => {
   // This suite is serial on one shared page, so the page arrives during the
-  // test before this one. Wait for the last card to settle before measuring:
-  // a section still resolving re-lays the page out under the locator.
-  await expect(
-    page.getByRole("heading", { name: "Source", exact: true }).locator("visible=true")
-  ).toBeVisible();
+  // test before this one; the timed step is on the Steps tab.
+  await openTab(page, "Steps");
 
   // A running timer first, so the corner the dock rises into is occupied.
   // Both page trees render the chip; only the phone tree's copy is visible.
@@ -286,7 +289,7 @@ test("hiding Nutrition Information takes the card and the Glance Bar's calories 
   try {
     await page.goto(`/recipes/${recipeId}`);
 
-    const glanceBar = page.getByTestId("glance-bar");
+    const glanceBar = page.getByTestId("glance-bar").filter({ visible: true });
 
     await expect(glanceBar).toBeVisible();
     await expect(glanceBar).toContainText("45m");
@@ -324,4 +327,49 @@ test("tapping the servings opens a panel that multiplies the recipe or takes any
   await page.keyboard.press("Enter");
   await expect(panel).toBeHidden();
   await expect(figure("10")).toBeVisible();
+});
+
+test("a time inside bold text is a timer chip that starts, on the page and in cooking mode", async () => {
+  const id = await callTrpc<string>(stack.baseURL, stack.ownerCookies, "recipes.create", {
+    ...RECIPE,
+    name: "Bold Timer Bake",
+    url: "https://example.com/bold-timer-bake",
+    steps: [
+      { step: "Rest the dough **5 minutes** under a cloth.", order: 0, systemUsed: "metric" },
+      { step: "Cool the loaf **10 minutes** before slicing.", order: 1, systemUsed: "metric" },
+    ],
+  });
+
+  await waitForRecipe(stack.baseURL, stack.ownerCookies, id, (recipe) => recipe.steps.length === 2);
+  await page.goto(`/recipes/${id}`);
+  await openTab(page, "Steps");
+
+  // The chip sits inside the bold text; both page trees draw it, only the phone's is visible.
+  const onPage = page.locator("strong [data-slot=chip]").filter({ hasText: /^5 minutes$/ });
+
+  await onPage.locator("visible=true").first().click();
+  await expect(
+    page
+      .locator("strong [data-slot=chip]")
+      .filter({ hasText: /^\d+:\d\d$/ })
+      .locator("visible=true")
+  ).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Cook", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+
+  await dialog.getByRole("button", { name: "Next step" }).click();
+  await expect(dialog.getByText("2 / 2")).toBeVisible();
+  await dialog
+    .locator("strong [data-slot=chip]")
+    .filter({ hasText: /^10 minutes$/ })
+    .locator("visible=true")
+    .click();
+  await expect(
+    dialog
+      .locator("strong [data-slot=chip]")
+      .filter({ hasText: /^(9:\d\d|10:00)$/ })
+      .locator("visible=true")
+  ).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
 });

@@ -1,9 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { IngredientIcon } from "@/components/ingredients/ingredient-icon";
-import { IconActionButton } from "@/components/shared/action-button";
+import { useState } from "react";
 import { EmptyState } from "@/components/shared/empty-state";
+import { useAddToPantry } from "@/features/groceries/hooks/use-add-to-pantry";
 import { FIELD_STYLE } from "@/features/groceries/lib/grocery-field";
 import { MagnifyingGlassIcon, PlusIcon } from "@heroicons/react/16/solid";
 import {
@@ -11,57 +10,51 @@ import {
   MagnifyingGlassIcon as MagnifyingGlassOutlineIcon,
 } from "@heroicons/react/24/outline";
 import { Button, InputGroup, Skeleton, TextField } from "@heroui/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 
+import type { PantryAddStart } from "@norish/shared-react/groceries";
+import type { PantryFood } from "@norish/shared/lib/pantry";
 import { useSpellingRules } from "@norish/shared-react/config";
 import {
-  isUnsyncedPantryItem,
-  useOnTheList,
-  usePantryField,
+  useOpenPantryFood,
+  usePantryFoods,
   usePantryQuery,
   usePutOnTheList,
 } from "@norish/shared-react/groceries";
-import { useIngredientIcons, usePantryCatalogue } from "@norish/shared-react/ingredients";
-import { useHiddenItemVisibility } from "@norish/shared-react/reader";
-import { PANTRY_INGREDIENT_NAME_MAX_LENGTH } from "@norish/shared/contracts/zod";
-import { foldName } from "@norish/shared/lib/fold-name";
-import { ingredientDisplayName } from "@norish/shared/lib/ingredient-names";
-import { searchPantry } from "@norish/shared/lib/pantry";
+import { useIngredientIcons } from "@norish/shared-react/ingredients";
+import { markHousehold } from "@norish/shared-react/offline";
+import { opensPantryFood } from "@norish/shared/lib/pantry";
+import { cssFloatingDockContentClearance } from "@norish/web/config/css-tokens";
 
+import { AddToPantryPanel } from "./components/pantry/add-to-pantry-panel";
 import { FromYourRecipes } from "./components/pantry/from-your-recipes";
+import { PantryCard } from "./components/pantry/pantry-card";
 import { PantryFoodPanel } from "./components/pantry/pantry-food-panel";
-import { PutOnTheList } from "./components/pantry/put-on-the-list";
 
-/**
- * The Pantry's screen: the foods the household keeps, by the name the
- * reader reads them in, and one field that both narrows them and finds
- * catalogue foods to add. A row opens the food's pantry panel and ends
- * in _Put on the list_, or _In groceries_ while a grocery of that same food
- * is still to buy. Enter adds the text as typed, resolved by the server as
- * a typed name always was; picking a catalogue food adds that exact food.
- * Below, "From your recipes" offers what the household's recipes use most.
- */
+const GRID = "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5";
+
+/** The Pantry's screen: a card for each food the household keeps, which opens it. The field only
+ * narrows them; Add to pantry adds. */
 export function PantryScreen() {
   const t = useTranslations("groceries.pantry");
   const tStatus = useTranslations("common.status");
   const locale = useLocale();
   const rules = useSpellingRules();
   const { items, isLoading, isUnavailable } = usePantryQuery();
-  const { showIngredientIcons } = useHiddenItemVisibility();
-  const onTheList = useOnTheList(items);
 
   useIngredientIcons(items.map((item) => item.ingredientId));
   const { put: putOnTheList } = usePutOnTheList(locale);
-  const { draft, setDraft, typed, canAdd, keep: keepFood } = usePantryField(items, locale, rules);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const openItem = items.find((item) => item.id === openId) ?? null;
+  const queryClient = useQueryClient();
+  const adding = useAddToPantry();
+  const [start, setStart] = useState<PantryAddStart | null>(null);
+  const [search, setSearch] = useState("");
+  const [opened, setOpened] = useState<{ entryId: string; restock: boolean } | null>(null);
+  const { foods, found, isOnTheList } = usePantryFoods(items, search, locale);
+  const openFood = useOpenPantryFood(foods, opened?.entryId ?? null);
 
   // A housemate removing the open food closes its panel, as it does on the iPhone.
-  if (openId !== null && !openItem) setOpenId(null);
-
-  const keptIds = new Set(items.map((item) => item.ingredientId));
-  const { matches } = usePantryCatalogue(typed, locale, keptIds);
+  if (opened !== null && !openFood) setOpened(null);
 
   if (isUnavailable) {
     return (
@@ -71,166 +64,126 @@ export function PantryScreen() {
     );
   }
 
-  const keep = (food: Parameters<typeof keepFood>[0]) => {
-    keepFood(food);
-    // The field is where the next food goes, however the last one was added.
-    fieldRef.current?.focus();
-  };
-  const kept = searchPantry(items, draft, locale, rules);
-  const addTyped = () => {
-    if (canAdd) keep(typed);
-  };
+  const open = (food: PantryFood, restock: boolean) =>
+    setOpened({ entryId: food.entries[0]!.id, restock });
 
   return (
     <div className="flex flex-col gap-6">
-      {/* While the Pantry loads, the field is drawn but takes nothing: a food added then could double one already kept. */}
-      <div className="flex flex-col gap-2" inert={isLoading}>
-        <TextField aria-label={t("fieldLabel")} value={draft} onChange={setDraft}>
-          {/* Shaped as the dashboard's search field is. */}
-          <InputGroup className="h-12">
-            <InputGroup.Prefix className="pl-4">
-              <MagnifyingGlassIcon aria-hidden className="text-muted size-5" />
-            </InputGroup.Prefix>
-            <InputGroup.Input
-              ref={fieldRef}
-              data-testid="pantry-name"
-              maxLength={PANTRY_INGREDIENT_NAME_MAX_LENGTH}
-              placeholder={t("fieldPlaceholder")}
-              style={FIELD_STYLE}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  addTyped();
-                }
-              }}
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3">
+          <TextField
+            aria-label={t("findPlaceholder")}
+            className="min-w-0 flex-1"
+            value={search}
+            onChange={setSearch}
+          >
+            {/* Shaped as the dashboard's search field is. */}
+            <InputGroup className="h-12">
+              <InputGroup.Prefix className="pl-4">
+                <MagnifyingGlassIcon aria-hidden className="text-muted size-5" />
+              </InputGroup.Prefix>
+              <InputGroup.Input
+                data-testid="pantry-search"
+                placeholder={t("findPlaceholder")}
+                style={FIELD_STYLE}
+              />
+            </InputGroup>
+          </TextField>
+          {/* A phone has the floating pill instead. */}
+          <Button
+            className="h-12 shrink-0 max-md:hidden"
+            data-testid="add-to-pantry"
+            isDisabled={adding.isDisabled}
+            variant="primary"
+            onPress={() => adding.setOpen(true)}
+          >
+            <PlusIcon className="size-4" />
+            {t("add")}
+          </Button>
+        </div>
+
+        {isLoading ? (
+          <div className={GRID} data-testid="pantry-loading">
+            {Array.from({ length: 10 }, (_, index) => (
+              <div key={index} className="bg-surface flex min-h-40 flex-col gap-2 rounded-3xl p-4">
+                <Skeleton className="size-8 rounded-full" />
+                <Skeleton className="mt-2 h-4 w-24 rounded-md" />
+                <Skeleton className="h-3 w-12 rounded-md" />
+              </div>
+            ))}
+          </div>
+        ) : items.length === 0 ? (
+          <div className="bg-surface overflow-hidden rounded-lg">
+            <EmptyState
+              data-testid="pantry-empty"
+              icon={ArchiveBoxIcon}
+              title={t("empty")}
+              variant="cell"
             />
-            <InputGroup.Suffix className="pr-2">
-              <Button
-                isIconOnly
-                aria-label={t("add")}
-                data-testid="add-pantry-ingredient"
-                isDisabled={!canAdd}
-                size="sm"
-                variant="ghost"
-                onPress={addTyped}
-              >
-                <PlusIcon className="size-4" />
-              </Button>
-            </InputGroup.Suffix>
-          </InputGroup>
-        </TextField>
+          </div>
+        ) : found.length === 0 ? (
+          <div className="bg-surface overflow-hidden rounded-lg">
+            <EmptyState
+              data-testid="pantry-no-match"
+              icon={MagnifyingGlassOutlineIcon}
+              title={tStatus("noResults")}
+              variant="cell"
+            />
+          </div>
+        ) : (
+          <ul className={GRID}>
+            {found.map((food) => (
+              <PantryCard
+                key={food.key}
+                food={food}
+                onList={isOnTheList(food)}
+                onOpen={opensPantryFood(food, rules) ? () => open(food, false) : undefined}
+                onPut={() => putOnTheList(food.entries[0]!)}
+                onRestock={() => open(food, true)}
+              />
+            ))}
+          </ul>
+        )}
       </div>
 
-      {isLoading ? (
-        <div
-          className="divide-border divide-y overflow-hidden rounded-lg"
-          data-testid="pantry-loading"
-        >
-          {Array.from({ length: 5 }, (_, index) => (
-            <div key={index} className="bg-surface flex min-h-12 items-center gap-3 px-4 py-2">
-              {showIngredientIcons && (
-                <Skeleton className="size-6 shrink-0 rounded-full md:size-8" />
-              )}
-              <Skeleton className="h-4 w-32 rounded-md" />
-            </div>
-          ))}
-        </div>
-      ) : items.length === 0 ? (
-        <div className="bg-surface overflow-hidden rounded-lg">
-          <EmptyState
-            data-testid="pantry-empty"
-            icon={ArchiveBoxIcon}
-            title={t("empty")}
-            variant="cell"
-          />
-        </div>
-      ) : kept.length === 0 ? (
-        <div className="bg-surface overflow-hidden rounded-lg">
-          <EmptyState
-            data-testid="pantry-no-match"
-            icon={MagnifyingGlassOutlineIcon}
-            title={tStatus("noResults")}
-            variant="cell"
-          />
-        </div>
-      ) : (
-        <ul
-          className="divide-border divide-y overflow-hidden rounded-lg"
-          data-testid="pantry-ingredients"
-        >
-          {kept.map((item) => {
-            const name = ingredientDisplayName(item, locale);
-
-            return (
-              <li
-                key={item.id}
-                className="bg-surface flex min-h-12 items-center gap-3 px-4 py-2"
-                data-pantry-ingredient={foldName(item.name)}
-              >
-                <IngredientIcon ingredientId={item.ingredientId} />
-                {/* Added offline, a food opens nothing until its add syncs. */}
-                {!isUnsyncedPantryItem(item) ? (
-                  <button
-                    className="min-w-0 flex-1 cursor-[var(--cursor-interactive)] truncate text-left font-medium hover:underline"
-                    type="button"
-                    onClick={() => setOpenId(item.id)}
-                  >
-                    {name}
-                  </button>
-                ) : (
-                  <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-                )}
-                <PutOnTheList
-                  onPut={() => putOnTheList(item)}
-                  onTheList={onTheList.includes(item.id)}
-                />
-              </li>
-            );
-          })}
-        </ul>
+      {isLoading ? null : (
+        // A tile opens Add to pantry: its + with the food on the list, a tap at the food's step.
+        <FromYourRecipes
+          isAdded={() => false}
+          items={items}
+          onOpen={(food) => {
+            setStart({ food, step: true, ...markHousehold(queryClient) });
+            adding.setOpen(true);
+          }}
+          onToggle={(food) => {
+            setStart({ food, step: false, ...markHousehold(queryClient) });
+            adding.setOpen(true);
+          }}
+        />
       )}
 
-      {matches.length > 0 ? (
-        <section className="flex flex-col gap-2" data-testid="pantry-catalogue-matches">
-          <h2 className="text-muted text-xs font-semibold tracking-wide uppercase">
-            {t("fromCatalogue")}
-          </h2>
-          <ul className="divide-border divide-y overflow-hidden rounded-lg">
-            {matches.map((food) => {
-              const name = ingredientDisplayName(food, locale);
+      {/* The shell clears the phone's nav; this clears the add pill floating above it. */}
+      <div
+        aria-hidden
+        className="shrink-0 md:hidden"
+        style={{ height: cssFloatingDockContentClearance }}
+      />
 
-              return (
-                <li
-                  key={food.id}
-                  className="bg-surface flex min-h-12 items-center gap-3 px-4 py-2"
-                  data-catalogue-food={food.name}
-                >
-                  <IngredientIcon src={food.icon ?? null} />
-                  <span className="min-w-0 flex-1 truncate">{name}</span>
-                  <IconActionButton
-                    action="add"
-                    className="shrink-0"
-                    label={t("addFood", { name })}
-                    size="sm"
-                    variant="tertiary"
-                    onPress={() =>
-                      keep({
-                        ingredientId: food.id,
-                        name: food.name,
-                        localeNames: food.localeNames,
-                      })
-                    }
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-
-      <FromYourRecipes items={items} onKeep={keep} />
-
-      <PantryFoodPanel item={openItem} open={openId !== null} onClose={() => setOpenId(null)} />
+      <PantryFoodPanel
+        food={openFood}
+        open={opened !== null}
+        restock={opened?.restock}
+        onClose={() => setOpened(null)}
+      />
+      <AddToPantryPanel
+        items={items}
+        open={adding.isOpen}
+        start={start}
+        onClose={() => {
+          adding.setOpen(false);
+          setStart(null);
+        }}
+      />
     </div>
   );
 }

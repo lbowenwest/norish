@@ -51,7 +51,8 @@
     "addToCalendar": "Lisää kalenteriin",
     "deleteRecipe": "Poista resepti",
     "recipeOptions": "Reseptin asetukset",
-    "pantryCoverage": "{percent} aineksista kotona"
+    "pantryCoverage": "{percent} aineksista kotona",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Näytä alkuperäinen resepti",
@@ -60,9 +61,10 @@
     "showMore": "Näytä lisää",
     "showLess": "Näytä vähemmän",
     "steps": "Työvaiheet",
+    "stepIngredients": "{count, plural, one {# ainesosa} other {# ainesosaa}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# arvio} other {# arviota}}",
     "notes": "Muistiinpanot",
     "addToGroceries": "Lisää ostoslistalle",
-    "ratingPrompt": "Mitä pidit tästä reseptistä?",
     "notFound": "Reseptiä ei löytynyt",
     "offline": "Tämä resepti tarvitsee yhteyden",
     "notFoundMessage": "Tätä reseptiä ei ole olemassa tai sinulla ei ole oikeutta nähdä sitä.",
@@ -80,7 +82,10 @@
     "increaseServings": "Enemmän annoksia",
     "multiplier": "Kerroin",
     "rateStars": "Anna {count}/5",
-    "stepPhoto": "Vaiheen kuva"
+    "stepPhoto": "Vaiheen kuva",
+    "rating": "Arvosana",
+    "info": "Tiedot",
+    "sections": "Reseptin osiot"
   },
   "actions": {
     "plan": "Suunnittele",
@@ -284,14 +289,13 @@
     "saturatedFat": "josta tyydyttyneitä rasvoja",
     "sugars": "josta sokereita",
     "sodium": "Natrium",
-    "moreNutrients": "Lisää ravintoaineita",
-    "fewerNutrients": "Vähemmän ravintoaineita",
+    "details": "Tiedot",
+    "barLabel": "Kalorit ravintoaineittain: {shares}",
     "starredMayBeHigher": "Kaikilla ainesosilla ei ole tätä arvoa, joten tähdellä merkityt arvot voivat olla suurempia",
     "referenceIntake": "% aikuisen päivittäisestä saannin vertailuarvosta ({calories} kcal)",
     "showingPortions": "Näytetään arvot {count} {count, plural, one {annokselle} other {annokselle}}",
     "estimated": "Arvioitu",
     "leftOut": "{count, plural, one {# rivi jäi laskematta} other {# riviä jäi laskematta}}",
-    "leftOutStarred": "{count, plural, one {# rivi jäi laskematta} other {# riviä jäi laskematta}}, joten tähdellä merkityt arvot voivat olla suurempia",
     "estimatedByAI": "tekoälyn arvioima",
     "reasons": {
       "seasoning": "mauste",
@@ -306,8 +310,7 @@
     "decreasePortions": "Vähemmän annoksia",
     "increasePortions": "Enemmän annoksia",
     "portions": "{count, plural, one {# annos} other {# annosta}}",
-    "percentOfReference": "{percent} % määrästä {amount}",
-    "percentOfDailyReference": "{percent} % päiväviitearvosta {amount}"
+    "percentOfReference": "{percent} % määrästä {amount}"
   },
   "measurementSystem": {
     "label": "Mittajärjestelmä",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {annos} other {annosta}}"
   },
   "cookingTime": {
-    "title": "Valmistusaika",
     "prep": "Valmistelu",
     "cook": "Kypsennys",
-    "other": "Muu aika",
-    "total": "Yhteensä"
+    "other": "Muu aika"
   },
   "cookbooks": {
     "addCookbook": "Lisää keittokirja",
@@ -452,13 +453,13 @@
     "panelTitle": "Lisää keittokirjaan",
     "newWithRecipe": "Uusi keittokirja tällä reseptillä",
     "noneEditable": "Sinulla ei ole vielä muokattavia keittokirjoja.",
-    "cardTitle": "Keittokirjoissa",
     "removeFromCookbook": "Poista keittokirjasta",
     "noMatchingMembers": "Yksikään tämän keittokirjan resepti ei vastaa suodattimiasi.",
     "membersLabel": "Tämän keittokirjan reseptit",
     "showMore": "Näytä lisää",
     "willBeCreated": "Luodaan kun tallennat",
     "manage": "Hallinnoi",
+    "more": "{count, plural, one {+# muu} other {+# muuta}}",
     "addRecipes": "Lisää reseptejä",
     "addRecipesTitle": "Lisää reseptejä keittokirjaan {title}",
     "searchRecipes": "Hae reseptejä",

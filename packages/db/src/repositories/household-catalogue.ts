@@ -27,10 +27,10 @@ import { deleteCatalogueAlias } from "./ingredient-catalogue";
 import {
   findIngredientAncestors,
   lockIngredients,
-  lockTree,
   mergeLockedFoods,
   sameFoodName,
 } from "./ingredient-relocation";
+import { lockTree } from "./ingredient-tree-lock";
 import { lockUntilSettled } from "./lock-until-settled";
 import { defaultOf } from "./raw-sql";
 import { rekeyNutritionSharesTx } from "./recipe-enrichment";

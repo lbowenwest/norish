@@ -51,7 +51,8 @@
     "addToCalendar": "Přidat do kalendáře",
     "deleteRecipe": "Smazat recept",
     "recipeOptions": "Možnosti receptu",
-    "pantryCoverage": "Doma máte {percent} potřebných surovin"
+    "pantryCoverage": "Doma máte {percent} potřebných surovin",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Zobrazit původní recept",
@@ -60,9 +61,10 @@
     "showMore": "Zobrazit více",
     "showLess": "Zobrazit méně",
     "steps": "Kroky",
+    "stepIngredients": "{count, plural, one {# surovina} few {# suroviny} many {# suroviny} other {# surovin}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# hodnocení} few {# hodnocení} many {# hodnocení} other {# hodnocení}}",
     "notes": "Poznámky",
     "addToGroceries": "Přidat na nákupní seznam",
-    "ratingPrompt": "Jak vám recept chutnal?",
     "notFound": "Recept nenalezen",
     "offline": "Tento recept vyžaduje připojení",
     "notFoundMessage": "Recept neexistuje nebo k němu nemáte přístup.",
@@ -80,7 +82,10 @@
     "increaseServings": "Více porcí",
     "multiplier": "Multiplikátor",
     "rateStars": "Ohodnotit {count} z 5",
-    "stepPhoto": "Fotka kroku"
+    "stepPhoto": "Fotka kroku",
+    "rating": "Hodnocení",
+    "info": "Info",
+    "sections": "Části receptu"
   },
   "actions": {
     "plan": "Naplánovat",
@@ -284,14 +289,13 @@
     "saturatedFat": "z toho nasycené",
     "sugars": "z toho cukry",
     "sodium": "Sodík",
-    "moreNutrients": "Další živiny",
-    "fewerNutrients": "Méně živin",
+    "details": "Podrobnosti",
+    "barLabel": "Kalorie podle živin: {shares}",
     "starredMayBeHigher": "U některých surovin hodnota chybí, takže údaje s hvězdičkou mohou být ve skutečnosti vyšší",
     "referenceIntake": "% referenční hodnoty příjmu průměrného dospělého ({calories} kcal)",
     "showingPortions": "Hodnoty pro {count} {count, plural, one {porci} few {porce} many {porce} other {porcí}}",
     "estimated": "Odhadované",
     "leftOut": "{count, plural, one {# řádek se nezapočítal} few {# řádky se nezapočítaly} many {# řádku se nezapočítalo} other {# řádků se nezapočítalo}}",
-    "leftOutStarred": "{count, plural, one {# řádek se nezapočítal} few {# řádky se nezapočítaly} many {# řádku se nezapočítalo} other {# řádků se nezapočítalo}}, hodnoty s hvězdičkou proto mohou být vyšší",
     "estimatedByAI": "odhadem podle AI",
     "reasons": {
       "seasoning": "koření",
@@ -306,8 +310,7 @@
     "decreasePortions": "Snížit počet porcí",
     "increasePortions": "Zvýšit počet porcí",
     "portions": "{count, plural, one {# porce} few {# porce} many {# porce} other {# porcí}}",
-    "percentOfReference": "{percent} % z {amount}",
-    "percentOfDailyReference": "{percent} % z denního referenčního příjmu {amount}"
+    "percentOfReference": "{percent} % z {amount}"
   },
   "measurementSystem": {
     "label": "Měrná soustava",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {porce} few {porce} many {porce} other {porcí}}"
   },
   "cookingTime": {
-    "title": "Doba přípravy",
     "prep": "Příprava",
     "cook": "Vaření",
-    "other": "Ostatní čas",
-    "total": "Celkem"
+    "other": "Ostatní čas"
   },
   "cookbooks": {
     "addCookbook": "Přidat kuchařku",
@@ -452,13 +453,13 @@
     "panelTitle": "Přidat do kuchařky",
     "newWithRecipe": "Nová kuchařka s tímto receptem",
     "noneEditable": "Ještě nejsou žádné kuchařky, které byste mohli upravit.",
-    "cardTitle": "V kuchařkách",
     "removeFromCookbook": "Odstranit z kuchařky",
     "noMatchingMembers": "V této kuchařce nejsou žádné recepty, které by odpovídaly filtrům.",
     "membersLabel": "Recepty v této kuchařce",
     "showMore": "Zobrazit více",
     "willBeCreated": "Vytvoří se po uložení",
     "manage": "Spravovat",
+    "more": "{count, plural, one {+# další} few {+# další} many {+# dalšího} other {+# dalších}}",
     "addRecipes": "Přidat recepty",
     "addRecipesTitle": "Přidat recepty do {title}",
     "searchRecipes": "Hledat recepty",

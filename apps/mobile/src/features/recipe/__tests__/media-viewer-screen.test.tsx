@@ -12,9 +12,15 @@ const back = vi.hoisted(() => vi.fn());
 type Props = { testID?: string; children?: ReactNode; onPress?: () => void };
 
 vi.mock("react-native", () => ({
+  I18nManager: { isRTL: false },
   View: ({ testID, children }: Props) => <div data-testid={testID}>{children}</div>,
+  useWindowDimensions: () => ({ width: 402, height: 874, fontScale: 1 }),
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaProvider: ({ children }: { children?: ReactNode }) => children,
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaFrame: () => ({ x: 0, y: 0, width: 402, height: 874 }),
+}));
 vi.mock("@/components/glass", () => ({
   GlassCloseButton: ({ testID, onPress }: Props) => (
     <button data-testid={testID} type="button" onClick={onPress} />

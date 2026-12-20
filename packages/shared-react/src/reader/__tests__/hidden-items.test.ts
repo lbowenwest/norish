@@ -42,7 +42,7 @@ describe("hiddenItemVisibility", () => {
     expect(hiddenItemVisibility(["rating", "favorites", "fromANewerVersion"])).toMatchObject({
       showRatings: false,
       showFavorites: false,
-      showNotes: true,
+      showNutrition: true,
     });
   });
 });

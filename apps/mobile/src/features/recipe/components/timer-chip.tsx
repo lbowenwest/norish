@@ -1,10 +1,12 @@
 import type { ComponentRef, RefObject } from "react";
 import type { LayoutRectangle } from "react-native";
-import React, { useEffect, useRef } from "react";
+import React, { use, useEffect, useRef } from "react";
 import { ActionSheetIOS, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Ionicons } from "@/components/icon";
 import { TimerRing } from "@/components/timer-ring";
 import { mediumImpact } from "@/lib/haptics";
+import { askNotificationPermission } from "@/lib/notification-permission";
+import { PILL_TEXT_SCALE } from "@/lib/text-scale";
 import { useThemeColor } from "heroui-native";
 import { useIntl } from "react-intl";
 
@@ -13,8 +15,8 @@ import { useLoadedPageRecipe } from "@norish/shared-react/recipes";
 import { recipeTimerId, useTimerStore } from "@norish/shared-react/recipes/timers";
 import { formatTimerMs } from "@norish/shared/lib/helpers";
 
-import { askTimerNotifications } from "../hooks/use-recipe-timers";
 import { toggleTimer } from "../utils/toggle-timer";
+import { TabShownContext } from "./tab-shown";
 import { useTint } from "./tint";
 
 // Text sets an inline view's foot on the font's descent, which a 28 pt chip in the 28 pt line needed
@@ -60,7 +62,7 @@ function useChipTimer({ match, index, stepIndex }: ChipProps) {
       });
     }
     toggleTimer(id, timer?.status === "running");
-    if (!timer) void askTimerNotifications();
+    if (!timer) void askNotificationPermission();
   };
 
   const longPress = () => {
@@ -131,19 +133,26 @@ export function TimerChip({
   const faceRef = useRef<ComponentRef<typeof View>>(null);
   // A text size change re-lays the text natively; reading it re-renders the chip to re-measure.
   const { fontScale } = useWindowDimensions();
+  // The label stops at the pill scale; the chip grows with it rather than clip it.
+  const scale = Math.min(Math.max(fontScale, 1), PILL_TEXT_SCALE);
+
+  const shown = use(TabShownContext);
 
   // A view inside Text gets no onLayout, and Text places it after the commit: measured a frame later.
+  // By layout, which leaves out a cook mode slot's pose and the face's own shift, added back here.
   useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      withinRef.current?.measureInWindow((left, top) =>
-        faceRef.current?.measureInWindow((x, y, width, height) =>
-          onPlace({ x: x - left, y: y - top, width, height })
-        )
-      )
-    );
+    if (!shown) return;
+    const frame = requestAnimationFrame(() => {
+      const within = withinRef.current;
+
+      if (!within) return;
+      faceRef.current?.measureLayout(within, (x, y, width, height) =>
+        onPlace({ x, y: y + shift * scale, width, height })
+      );
+    });
 
     return () => cancelAnimationFrame(frame);
-  }, [withinRef, onPlace, layouts, fontScale, timer?.status, left]);
+  }, [shown, withinRef, onPlace, layouts, fontScale, timer?.status, left, shift, scale]);
 
   return (
     // Text sizes an inline view only as it lays out, so a chip that changes face or text length
@@ -153,7 +162,7 @@ export function TimerChip({
       ref={faceRef}
       className={`flex-row items-center gap-1.5 rounded-full pr-2.5 pl-2 ${done ? "bg-accent" : "bg-default"}`}
       style={[
-        { height, transform: [{ translateY: shift }] },
+        { height: height * scale, transform: [{ translateY: shift * scale }] },
         !done && tint ? { backgroundColor: tint.soft } : null,
       ]}
     >
@@ -173,6 +182,7 @@ export function TimerChip({
       )}
       <Text
         className={`${text} font-medium ${done ? "text-accent-foreground" : timer?.status === "paused" ? "text-muted" : "text-foreground"}`}
+        maxFontSizeMultiplier={PILL_TEXT_SCALE}
         style={timer && !done ? { fontVariant: ["tabular-nums"] } : undefined}
       >
         {!timer

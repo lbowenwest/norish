@@ -316,6 +316,15 @@ const control = createServer(async (request, response) => {
       );
     } else if (route.pathname === "/pantry") {
       response.write(JSON.stringify({ names: await seed.pantryNames(bounds(route)) }));
+    } else if (route.pathname === "/pantry-entries") {
+      response.write(
+        JSON.stringify({
+          entries: await seed.pantryEntries(
+            route.searchParams.get("name") ?? "",
+            route.searchParams.get("runOut") === "true"
+          ),
+        })
+      );
     } else if (route.pathname === "/pantry-kept") {
       response.write(
         JSON.stringify(
@@ -352,21 +361,25 @@ const flows = path.join(import.meta.dirname, "..", "maestro");
 const simulator = env.NORISH_SIMULATOR ?? "booted";
 
 // iOS offers to save and to suggest passwords in sheets that Maestro cannot select, so AutoFill is
-// switched off on the simulator, as Settings > AutoFill & Passwords does.
-spawnSync(
-  "xcrun",
-  [
-    "simctl",
-    "spawn",
-    simulator,
-    "defaults",
-    "write",
-    "com.apple.WebUI",
-    "AutoFillPasswords",
-    "-bool",
-    "false",
-  ],
-  { stdio: "inherit" }
+// switched off on the simulator, as Settings > AutoFill & Passwords does. Not spawnSync: blocked for
+// over the server's 5 s keep-alive, fetch reuses a socket the server closed (ECONNRESET).
+await once(
+  spawn(
+    "xcrun",
+    [
+      "simctl",
+      "spawn",
+      simulator,
+      "defaults",
+      "write",
+      "com.apple.WebUI",
+      "AutoFillPasswords",
+      "-bool",
+      "false",
+    ],
+    { stdio: "inherit" }
+  ),
+  "exit"
 );
 // Async, so the version proxy below keeps answering while Maestro runs.
 async function maestro(target, vars) {

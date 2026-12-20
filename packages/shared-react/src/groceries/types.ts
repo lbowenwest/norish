@@ -1,5 +1,7 @@
 import type {
   GroceryDto,
+  PantryBarcodeInput,
+  PantryFoodSaveInput,
   PantryIngredientDto,
   PantrySuggestionDto,
   RecurringGroceryDto,
@@ -10,6 +12,7 @@ import type {
 } from "@norish/shared/contracts";
 import type { RecurrencePattern } from "@norish/shared/contracts/recurrence";
 import type { LocaleNames } from "@norish/shared/lib/ingredient-names";
+import type { FoundFood, PantryStock } from "@norish/shared/lib/pantry";
 
 type RecipeInfo = {
   recipeId: string;
@@ -47,12 +50,18 @@ export type GroceryCreateData = {
 
 export type GroceriesMutationsResult = {
   createGrocery: (raw: string, storeId?: string | null, purchaseAmount?: number | null) => void;
-  createGroceriesFromData: (groceries: GroceryCreateData[]) => Promise<string[]>;
+  /** `afterPantry`: sent after the Pantry writes made before it, never ahead of one that waits. */
+  createGroceriesFromData: (
+    groceries: GroceryCreateData[],
+    options?: { afterPantry?: boolean }
+  ) => Promise<string[]>;
+  /** `groceryId` is the line `raw` edits, read against as the save reads it; none for a new one. */
   createRecurringGrocery: (
     raw: string,
     pattern: RecurrencePattern,
     storeId?: string | null,
-    purchaseAmount?: number | null
+    purchaseAmount?: number | null,
+    groceryId?: string
   ) => void;
   toggleGroceries: (ids: string[], isDone: boolean) => void;
   toggleRecurringGrocery: (recurringGroceryId: string, groceryId: string, isDone: boolean) => void;
@@ -142,18 +151,30 @@ export type PickedFood = {
   ancestorIds?: string[];
 };
 
+/** A food to add: a typed name, or the Ingredient it was picked as. */
+export type ToAddFood = string | PickedFood;
+
 export type PantrySuggestionsResult = {
   suggestions: PantrySuggestionDto[];
 };
 
 export type PantryMutationsResult = {
-  /**
-   * Put a typed name or a picked food in the Pantry; resolves to the item's id, or null once a
-   * failure's toast, naming it `shownAs` where given, said so.
-   */
-  addPantryIngredient: (food: string | PickedFood, shownAs?: string) => Promise<string | null>;
-  /** Take an item out of the Pantry. */
-  removePantryIngredient: (id: string) => void;
+  /** Adds a typed name (with `splitCommas` a list of foods, with `oneFood` one) or a picked food with its stock. Resolves
+   * to the id of the entry it ended up in, or null once a toast, naming it `shownAs`, said it failed. */
+  addPantryIngredient: (
+    food: string | PickedFood,
+    shownAs?: string,
+    stock?: Partial<PantryStock>,
+    options?: {
+      splitCommas?: boolean;
+      oneFood?: boolean;
+      locale?: string;
+      catalogue?: readonly FoundFood[];
+      barcode?: PantryBarcodeInput;
+    }
+  ) => Promise<string | null>;
+  /** Apply everything changed of one food at once. False where it was refused before it was sent,
+   * as it changed elsewhere or can't be held, which the member is told. */
+  savePantryFood: (save: PantryFoodSaveInput) => boolean;
   isAdding: boolean;
-  isRemoving: boolean;
 };

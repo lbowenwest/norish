@@ -1,4 +1,5 @@
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
+import { TRPCClientError } from "@trpc/client";
 import { observable } from "@trpc/server/observable";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,7 +13,7 @@ import type { OutboxStore } from "./outbox-store";
 import type { NewOutboxEntry, OutboxEntry } from "./outbox-types";
 import { noteWriteStart } from "./household";
 import { isEncodedFormData } from "./input-codec";
-import { createOutboxLink, MUTATION_SEND_TIMEOUT_MS } from "./outbox-link";
+import { AFTER_ORDERED_WRITES, createOutboxLink, MUTATION_SEND_TIMEOUT_MS } from "./outbox-link";
 import { createOutboxStore } from "./outbox-store";
 import { runReplayPass } from "./replay";
 import { OUTBOX_REPLAY_HEADER } from "./replay-client";
@@ -598,6 +599,101 @@ describe("createOutboxLink: a whole edit waits behind its pending save", () => {
   });
 });
 
+describe("createOutboxLink: ordered writes", () => {
+  const onConflict = vi.fn();
+
+  /** A link over its own store, which answers a send `stale` or fails it as out of reach. */
+  function ordered() {
+    const store = createOutboxStore(createMemoryStorage().outbox);
+    const link = createOutboxLink({
+      store,
+      owner,
+      household: () => "h1",
+      replayHeaderValue: REPLAY_HEADER_VALUE,
+      orderedWrites: new Set(["pantry.addFood", "pantry.saveFood"]),
+      afterCreates: new Map([["groceries.delete", "groceries.create"]]),
+      onConflict,
+    })({});
+    const send = (path: string, online: boolean, headers = {}, context = {}, input = {}) =>
+      new Promise<unknown>((resolve) =>
+        link({
+          op: {
+            ...mutationOp({ path, input }),
+            id: 1,
+            signal: null,
+            context: { headers, ...context },
+          },
+          next: () =>
+            observable((observer) => {
+              if (online) observer.next({ result: { data: { stale: true } } });
+              else observer.error(TRPCClientError.from(new TypeError("Failed to fetch")));
+            }),
+        }).subscribe({ next: () => resolve("sent"), error: resolve })
+      );
+    const paths = async () => (await store.loadAll()).map((entry) => entry.path);
+
+    return { store, send, paths };
+  }
+
+  it("stores another write behind them only where it asks to follow them", async () => {
+    const { send, paths } = ordered();
+
+    await send("pantry.saveFood", false);
+    expect(await send("groceries.create", true)).toBe("sent");
+    expect(
+      isQueuedOutboxSignal(await send("groceries.create", true, {}, AFTER_ORDERED_WRITES))
+    ).toBe(true);
+    expect(await paths()).toEqual(["pantry.saveFood", "groceries.create"]);
+  });
+
+  it("stores a write behind the pending creation of what it names, and no other", async () => {
+    const { store, send, paths } = ordered();
+    const remove = (id: string) =>
+      send("groceries.delete", true, {}, {}, { groceries: [{ id, version: 1 }] });
+
+    await send("groceries.create", false, {}, {}, [{ id: "g1", name: "milk" }, { id: "g2" }]);
+    expect(await remove("g3")).toBe("sent");
+    expect(isQueuedOutboxSignal(await remove("g2"))).toBe(true);
+    expect(await paths()).toEqual(["groceries.create", "groceries.delete"]);
+
+    // Parked, the creation is the member's to send again: nothing waits for it.
+    await store.park((await store.loadAll())[0]!.seq, "deterministic");
+    expect(await remove("g1")).toBe("sent");
+  });
+
+  it("sends a write that only follows creations where the queue can't be read", async () => {
+    const { store, send } = ordered();
+
+    vi.spyOn(store, "forOwner").mockRejectedValue(new Error("No storage"));
+    expect(await send("groceries.delete", true)).toBe("sent");
+  });
+
+  it("stores one behind any pending one of them, in the order made", async () => {
+    const { send, paths } = ordered();
+
+    await send("pantry.saveFood", false);
+    expect(isQueuedOutboxSignal(await send("pantry.addFood", true))).toBe(true);
+    // No other procedure waits, and a replayed one is what the rest wait for.
+    expect(await send("groceries.toggle", true)).toBe("sent");
+    expect(
+      await send("pantry.saveFood", true, { [OUTBOX_REPLAY_HEADER]: REPLAY_HEADER_VALUE })
+    ).toBe("sent");
+    expect(await paths()).toEqual(["pantry.saveFood", "pantry.addFood"]);
+  });
+
+  it("sends one live behind a Parked one or another procedure's, its refusal left to its caller", async () => {
+    const { store, send, paths } = ordered();
+
+    await send("pantry.saveFood", false);
+    await send("groceries.toggle", false);
+    await store.park((await store.loadAll())[0]!.seq, "conflict");
+
+    expect(await send("pantry.addFood", true)).toBe("sent");
+    expect(await paths()).toEqual(["pantry.saveFood", "groceries.toggle"]);
+    expect(onConflict).not.toHaveBeenCalled();
+  });
+});
+
 describe("createOutboxLink: a send with no answer", () => {
   beforeEach(() => {
     enqueue.mockClear();
@@ -608,7 +704,7 @@ describe("createOutboxLink: a send with no answer", () => {
 
   const timedLink = () =>
     createOutboxLink({
-      store: { enqueue } as unknown as OutboxStore,
+      store: { enqueue, forOwner: async () => [] } as unknown as OutboxStore,
       owner,
       household: () => "h1",
       replayHeaderValue: REPLAY_HEADER_VALUE,
@@ -654,6 +750,15 @@ describe("createOutboxLink: a send with no answer", () => {
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ path: "groceries.toggle", operationId: "op-1" })
     );
+  });
+
+  it("aborts a write that shares the ordered writes' scope, which it would hold up", async () => {
+    const { send, terminal } = hung();
+
+    run(toggle({ path: "groceries.create", context: AFTER_ORDERED_WRITES }), terminal);
+    await vi.advanceTimersByTimeAsync(MUTATION_SEND_TIMEOUT_MS);
+
+    expect(send.aborted).toBe(true);
   });
 
   it("delivers nothing of the aborted request's late answer", async () => {

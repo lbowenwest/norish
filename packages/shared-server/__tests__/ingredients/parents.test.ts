@@ -84,9 +84,20 @@ describe("Parent Ingredients", () => {
   async function pantryCovers(pantryName: string, line: { ingredientId: string }) {
     const householdId = testHouseholdOf(actor.userId);
 
-    await addToPantry(crypto.randomUUID(), { userId: actor.userId, householdId, name: pantryName });
+    await addToPantry(crypto.randomUUID(), {
+      userId: actor.userId,
+      householdId,
+      name: pantryName,
+      today: "2026-12-13",
+    });
 
-    return pantryIngredientFor(await listPantryIngredientsByHousehold(householdId), line) !== null;
+    return (
+      pantryIngredientFor(
+        "2026-12-13",
+        await listPantryIngredientsByHousehold(householdId),
+        line
+      ) !== null
+    );
   }
 
   it("answers every ancestor of an Ingredient, nearest first", async () => {
@@ -104,6 +115,7 @@ describe("Parent Ingredients", () => {
     await expect(pantryCovers("red onion", onion)).resolves.toBe(true);
     await expect(
       pantryIngredientFor(
+        "2026-12-13",
         await listPantryIngredientsByHousehold(testHouseholdOf(actor.userId)),
         allium
       )

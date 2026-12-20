@@ -2,7 +2,7 @@
 
 import type { Mutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { createContext, use, useEffect } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type {
@@ -28,14 +28,19 @@ function withWrite(blocks: DeviceBlocks | undefined, { kind, preferences }: Writ
   return { ...base, [kind]: { ...base[kind], ...preferences } };
 }
 
-const ForVisitContext = createContext(false);
+type Visit = readonly [Partial<DevicePreferences>, (write: DevicePreferencesUpdate) => void];
+
+const ForVisitContext = createContext<Visit | null>(null);
 
 /**
- * Below it a change lasts for the visit, in the query cache, and is never read or written: a
- * shared recipe, whoever reads it. The page seeds a signed-in reader's own choices.
+ * Below it a reader sees their own cached choices, or the defaults, and a change lasts for the visit,
+ * held here and never in the cache or on the server: a shared recipe, whoever reads it.
  */
 export function DevicePreferencesForVisit({ children }: { children: ReactNode }) {
-  return <ForVisitContext value>{children}</ForVisitContext>;
+  const [changes, setChanges] = useState<Partial<DevicePreferences>>({});
+  const write = (next: DevicePreferencesUpdate) => setChanges((prev) => ({ ...prev, ...next }));
+
+  return <ForVisitContext value={[changes, write]}>{children}</ForVisitContext>;
 }
 
 /** The Device Kind the reader's choices apply to: a platform fact, from the adapter. */
@@ -45,28 +50,69 @@ export function useDeviceKind(): DeviceKind {
 
 type SetDevicePreference<V> = (next: V | ((prev: V) => V)) => void;
 
-type DevicePreferenceState<V> = readonly [V, SetDevicePreference<V>];
+type DevicePreferenceState<V> = readonly [V, SetDevicePreference<V>, isRead: boolean];
 
 /**
- * One Device Preference for the platform's Device Kind and its setter, like `useState`. The read
- * selects that one choice; a change is optimistic and written through the Outbox while Offline.
+ * Writes Device Preferences for one Device Kind: one at a time, and through the Outbox while Offline.
+ * The cache takes a write once stored or queued; until then the reader draws it over the cache.
  */
+function useDevicePreferencesWrite() {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const mutationKey = trpc.user.setDevicePreferences.mutationKey();
+  const queryKey = trpc.user.getDevicePreferences.queryKey();
+  const store = (write: Write) =>
+    queryClient.setQueryData(queryKey, (blocks) => withWrite(blocks, write));
+
+  return useMutation({
+    ...trpc.user.setDevicePreferences.mutationOptions({
+      onMutate: () => {
+        const held = queryClient.getQueryData(queryKey);
+
+        // Set by hand first: a cancelled read reverts to that, which a copy restored from the
+        // Offline Cache mid-read is not. The cancel keeps a read from before the write off it.
+        if (!held) return;
+        queryClient.setQueryData(queryKey, held);
+        void queryClient.cancelQueries({ queryKey });
+      },
+      onSuccess: (_result, write) => store(write),
+      onError: (error, write) => {
+        if (shouldPreserveOptimisticUpdate(error)) store(write);
+      },
+      onSettled: (_result, error) => {
+        // Queued in the Outbox: nothing to read. Otherwise read again once the last write settles.
+        if (error && shouldPreserveOptimisticUpdate(error)) return;
+        if (queryClient.isMutating({ mutationKey }) === 1) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+      },
+    }),
+    // One at a time, so two quick changes land in the order they were made.
+    scope: { id: "device-preferences" },
+  });
+}
+
+/** One Device Preference for the platform's Device Kind and its setter, like `useState`. The read
+ * selects that one choice; a change is optimistic and written through the Outbox while Offline. */
 export function useDevicePreference<K extends keyof DevicePreferences>(
   key: K
 ): DevicePreferenceState<DevicePreferences[K]> {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const kind = useDeviceKind();
-  const forVisit = use(ForVisitContext);
+  const visit = use(ForVisitContext);
   const mutationKey = trpc.user.setDevicePreferences.mutationKey();
 
-  const { data: stored = DEVICE_PREFERENCE_DEFAULTS[key] } = useQuery({
+  const { data } = useQuery({
     ...trpc.user.getDevicePreferences.queryOptions(),
-    select: (blocks) => blocks[kind][key],
-    enabled: !forVisit,
+    // An older server leaves out a choice it does not know.
+    select: (blocks) => blocks[kind][key] ?? DEVICE_PREFERENCE_DEFAULTS[key],
+    enabled: !visit,
     // Leaf components read it on every row: the seed, the Warm Set and the writes keep it current.
     refetchOnMount: false,
   });
+
+  const stored = data ?? DEVICE_PREFERENCE_DEFAULTS[key];
 
   // A copy saved before this page loaded is read again: it can beat the seed when this device's
   // clock runs fast. Offline that read fails and the copy stays.
@@ -74,14 +120,14 @@ export function useDevicePreference<K extends keyof DevicePreferences>(
     const devicePreferences = trpc.user.getDevicePreferences.queryKey();
     const savedAt = queryClient.getQueryState(devicePreferences)?.dataUpdatedAt ?? 0;
 
-    if (savedAt > 0 && savedAt < performance.timeOrigin) {
+    if (!visit && savedAt > 0 && savedAt < performance.timeOrigin) {
       void queryClient.refetchQueries(
         { queryKey: devicePreferences, exact: true },
         { cancelRefetch: false }
       );
     }
-  }, [queryClient, trpc, stored]);
-  // A write still on its way stays over any read that lands before it (the Warm Set's, a focus).
+  }, [queryClient, trpc, stored, visit]);
+  // A write still on its way is drawn over the cache, and over any read that lands before it.
   const unsettled = useMutationState({
     filters: {
       mutationKey,
@@ -95,37 +141,9 @@ export function useDevicePreference<K extends keyof DevicePreferences>(
     select: (mutation: Mutation<unknown, unknown, Write>) =>
       mutation.state.variables?.preferences[key] as DevicePreferences[K],
   });
-  const value = unsettled.at(-1) ?? stored;
+  const value = visit ? (visit[0][key] ?? stored) : (unsettled.at(-1) ?? stored);
 
-  const { mutate } = useMutation({
-    ...trpc.user.setDevicePreferences.mutationOptions({
-      onMutate: (write) => {
-        const queryKey = trpc.user.getDevicePreferences.queryKey();
-
-        queryClient.setQueryData(queryKey, (blocks) => withWrite(blocks, write));
-        // After the write: a cancelled read reverts to the last value set by hand, which a copy
-        // restored from the Offline Cache mid-read is not.
-        void queryClient.cancelQueries({ queryKey });
-      },
-      // Again, over any read that landed while it was on its way.
-      onSuccess: (_result, write) =>
-        queryClient.setQueryData(trpc.user.getDevicePreferences.queryKey(), (blocks) =>
-          withWrite(blocks, write)
-        ),
-      onSettled: (_result, error) => {
-        // Queued in the Outbox: keep the change. Otherwise read again once the last write settles,
-        // which also puts a refused one back; this write still counts until it returns.
-        if (error && shouldPreserveOptimisticUpdate(error)) return;
-        if (queryClient.isMutating({ mutationKey }) === 1) {
-          void queryClient.invalidateQueries({
-            queryKey: trpc.user.getDevicePreferences.queryKey(),
-          });
-        }
-      },
-    }),
-    // One at a time, so two quick changes land in the order they were made.
-    scope: { id: "device-preferences" },
-  });
+  const { mutate } = useDevicePreferencesWrite();
 
   const setValue: SetDevicePreference<DevicePreferences[K]> = (next) => {
     // typeof cannot narrow an unconstrained value-or-updater union.
@@ -135,12 +153,9 @@ export function useDevicePreference<K extends keyof DevicePreferences>(
         : next;
     const write: Write = { kind, preferences: { [key]: resolved } };
 
-    if (forVisit) {
-      queryClient.setQueryData(trpc.user.getDevicePreferences.queryKey(), (blocks) =>
-        withWrite(blocks, write)
-      );
-    } else mutate(write);
+    if (visit) visit[1](write.preferences);
+    else mutate(write);
   };
 
-  return [value, setValue] as const;
+  return [value, setValue, data !== undefined] as const;
 }

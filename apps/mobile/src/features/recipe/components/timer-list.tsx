@@ -1,12 +1,14 @@
 import React, { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { GlassSurface } from "@/components/glass";
 import { Ionicons } from "@/components/icon";
 import { IconButton } from "@/components/icon-button";
 import { PressableScale } from "@/components/pressable-scale";
 import { SliceHairline } from "@/components/slice-row";
 import { TimerRing } from "@/components/timer-ring";
 import { lightImpact } from "@/lib/haptics";
+import { useWindowLayout } from "@/lib/window-layout";
 import * as Notifications from "expo-notifications";
 import { useThemeColor } from "heroui-native";
 import { useIntl } from "react-intl";
@@ -17,14 +19,19 @@ import { formatTimerMs } from "@norish/shared/lib/helpers";
 
 import { toggleTimer } from "../utils/toggle-timer";
 
+/** The open list's corner radius, the pill's grown and the side bar's alike. */
+export const LIST_RADIUS = 26;
+
 function TimerRow({
   timer,
   first,
   onOpen,
+  wrap,
 }: {
   timer: Timer;
   first: boolean;
   onOpen?: (timer: Timer) => void;
+  wrap: boolean;
 }) {
   const intl = useIntl();
   const resetTimer = useTimerStore((state) => state.resetTimer);
@@ -44,13 +51,16 @@ function TimerRow({
         );
 
   return (
-    <View className="flex-row items-center gap-1.5 py-2 pr-3 pl-4" testID={`timer-row-${timer.id}`}>
+    <View
+      className={`flex-row items-center gap-1.5 py-2 pr-3 pl-4 ${wrap ? "flex-wrap justify-end" : ""}`}
+      testID={`timer-row-${timer.id}`}
+    >
       <SliceHairline first={first} />
       {/* Cook mode's own pill has nothing to open, so its rows are no button. */}
       <PressableScale
         accessibilityLabel={onOpen ? openLabel : undefined}
         accessibilityRole={onOpen ? "button" : undefined}
-        className="min-w-0 flex-1 flex-row items-center gap-1.5 self-stretch"
+        className={`min-w-0 flex-row items-center gap-1.5 self-stretch ${wrap ? "w-full" : "flex-1"}`}
         disabled={!onOpen}
         testID={`timer-open-${timer.id}`}
         onPress={() => onOpen?.(timer)}
@@ -157,6 +167,7 @@ export function AllTimers({
   onOpen?: (timer: Timer) => void;
 }) {
   const intl = useIntl();
+  const { timerButtonsWrap } = useWindowLayout();
   const timers = sortTimers(useTimerStore((state) => state.timers));
   const refused = useNotificationsRefused();
 
@@ -170,7 +181,13 @@ export function AllTimers({
   return (
     <>
       {timers.map((timer, index) => (
-        <TimerRow key={timer.id} first={index === 0} timer={timer} onOpen={onOpen} />
+        <TimerRow
+          key={timer.id}
+          first={index === 0}
+          timer={timer}
+          wrap={timerButtonsWrap}
+          onOpen={onOpen}
+        />
       ))}
       {refused ? (
         <Text className="text-muted border-separator border-t px-4 py-2.5 text-[13px]">
@@ -201,5 +218,38 @@ export function TimerScrim({ onClose }: { onClose: () => void }) {
         }}
       />
     </Animated.View>
+  );
+}
+
+/** Every timer on a glass list across the bottom, `left` and `width` from the screen's left, over
+ * a scrim that closes it: cook mode's, opened from the side bar's badge. */
+export function GlassTimerList({
+  left,
+  width,
+  bottom,
+  onClose,
+}: {
+  left: number;
+  width: number;
+  bottom: number;
+  onClose: () => void;
+}) {
+  const intl = useIntl();
+
+  return (
+    <>
+      <TimerScrim onClose={onClose} />
+      <Animated.View
+        accessibilityLabel={intl.formatMessage({ id: "recipes.cookMode.timers" })}
+        className="absolute py-1"
+        entering={FadeIn.duration(150)}
+        exiting={FadeOut.duration(150)}
+        style={{ left, width, bottom }}
+        testID="timer-list"
+      >
+        <GlassSurface radius={LIST_RADIUS} />
+        <AllTimers onEmpty={onClose} />
+      </Animated.View>
+    </>
   );
 }

@@ -504,6 +504,7 @@ const PLAIN_COLUMNS: Record<string, string[]> = {
   cuisine_tag_migrations: ["tag_name"],
   cuisines: ["name", "name_fold"],
   groceries: ["name", "unit"],
+  household_barcodes: ["code", "unit"],
   households: ["name", "join_code"],
   // An invite's token is kept as its unkeyed SHA-256: no key re-keys it.
   household_shares: ["expiry_policy", "invite_token_hash"],
@@ -514,6 +515,8 @@ const PLAIN_COLUMNS: Record<string, string[]> = {
   ingredients: ["name", "flag_reason", "off_id", "nutrition_codes", "icon"],
   nutrition_foods: ["dataset", "code", "name", "extras", "ndb"],
   nutrition_rules: ["off_id", "kind", "food"],
+  open_food_facts_products: ["code", "product_name", "quantity_unit", "ingredient_tags"],
+  pantry_ingredients: ["unit"],
   parked_name_keyed_links: ["kind", "link"],
   planned_items: ["title"],
   recipe_images: ["image"],
@@ -538,6 +541,7 @@ const PLAIN_COLUMNS: Record<string, string[]> = {
   // Sessions and verifications are deleted, not re-keyed.
   session: ["id", "token", "ipAddress", "userAgent"],
   site_auth_tokens: ["domain", "account", "name"],
+  site_icons: ["host", "file"],
   step_images: ["image"],
   steps: ["step"],
   store_product_links: ["suggestion"],

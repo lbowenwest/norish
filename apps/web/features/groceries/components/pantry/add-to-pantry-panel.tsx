@@ -1,0 +1,430 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import Panel from "@/components/Panel/Panel";
+import { ActionButton, ActionButtonGroup } from "@/components/shared/action-button";
+import UiSwitch from "@/components/shared/ui-switch";
+import { useHasCamera } from "@/features/groceries/hooks/use-barcode-camera";
+import { usePantryOfferWords } from "@/hooks/use-pantry-stock-text";
+import { ChevronLeftIcon } from "@heroicons/react/16/solid";
+import { Button } from "@heroui/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "next-intl";
+
+import type {
+  PantryAddStart,
+  PantryAddStep,
+  PantryScanResult,
+  ToAddFood,
+  ToAddRow,
+} from "@norish/shared-react/groceries";
+import type { PantryIngredientDto } from "@norish/shared/contracts";
+import { useSpellingRules } from "@norish/shared-react/config";
+import { usePantryAddScreen } from "@norish/shared-react/groceries";
+import { useIngredientIcons, usePantryOffers } from "@norish/shared-react/ingredients";
+import { mayRestore } from "@norish/shared-react/offline";
+import { useConnectivity } from "@norish/shared-react/offline/react";
+import { foodDisplayName } from "@norish/shared/lib/ingredient-names";
+
+import {
+  OpenFoodFactsCredit,
+  ScanButton,
+  ScanNeedsConnection,
+  Viewfinder,
+} from "./barcode-scanner";
+import { EntryStep } from "./entry-step";
+import { FromYourRecipes } from "./from-your-recipes";
+import { OfferTiles } from "./offer-tiles";
+import { PantryField } from "./pantry-field";
+import { LookingStep, RowEntryStep } from "./scan-step";
+import { StockFields } from "./stock-fields";
+import { ToAddList } from "./to-add-list";
+
+/** `changing` once Change asks for a row's food again. */
+type Step = PantryAddStep & { detail?: string; changing?: boolean };
+/** A scan's step, the held scan's or a scanned row's by its key, and the view Back goes to;
+ * `changing` once Change asks for its food again. */
+type ScanAt = { scan: string; back: "scanner" | null; changing?: boolean };
+/** The step the panel opened at, which its content makes, as a step belongs to the list's household;
+ * the scanner; or a scan's step. */
+type ShownStep = Step | ScanAt | "start" | "scanner" | null;
+
+const isScan = (step: ShownStep): step is ScanAt =>
+  typeof step === "object" && step !== null && "scan" in step;
+
+/**
+ * Add to pantry: one text field over the "to add" list and the foods on offer. Nothing reaches the
+ * Pantry until Add, which also adds a typed text as typed, resolved by the server.
+ */
+export function AddToPantryPanel({
+  items,
+  open,
+  start = null,
+  onClose,
+}: {
+  items: readonly PantryIngredientDto[];
+  open: boolean;
+  start?: PantryAddStart | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations("groceries.pantry");
+  const tActions = useTranslations("common.actions");
+  const locale = useLocale();
+  const [step, setStep] = useState<ShownStep>(null);
+  const foodStep =
+    step === "start" ? start : typeof step === "object" && !isScan(step) ? step : null;
+  const stepFood = foodStep?.food;
+  const [scanTitle, setScanTitle] = useState("");
+  const [wasOpen, setWasOpen] = useState(false);
+  const [opening, setOpening] = useState(0);
+
+  // Each opening starts on the list, or on the step it was asked for, with content of its own: one
+  // made while the last closes would otherwise keep that content.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setOpening(opening + 1);
+      setStep(start?.step ? "start" : null);
+    }
+  }
+
+  const title =
+    step === "scanner"
+      ? t("scanBarcodes")
+      : isScan(step)
+        ? scanTitle
+        : foodStep && "changing" in foodStep && foodStep.changing
+          ? t("whichFood")
+          : stepFood
+            ? foodDisplayName(stepFood, locale)
+            : t("add");
+
+  return (
+    <Panel
+      open={open}
+      title={title}
+      titleStart={
+        step !== null ? (
+          <Button
+            isIconOnly
+            aria-label={tActions("back")}
+            className="rounded-full"
+            size="sm"
+            variant="tertiary"
+            onPress={() => setStep(isScan(step) ? step.back : null)}
+          >
+            <ChevronLeftIcon className="size-5 rtl:rotate-180" />
+          </Button>
+        ) : null
+      }
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+    >
+      <AddToPantryContent
+        key={opening}
+        items={items}
+        open={open}
+        start={start}
+        step={step}
+        onClose={onClose}
+        onStep={setStep}
+        onTitle={setScanTitle}
+      />
+    </Panel>
+  );
+}
+
+/** The panel's content, mounted while it is open: each opening starts with an empty list. */
+function AddToPantryContent({
+  items,
+  open,
+  start,
+  step,
+  onStep,
+  onTitle,
+  onClose,
+}: {
+  items: readonly PantryIngredientDto[];
+  /** False from the moment the panel starts closing, which stops the camera. */
+  open: boolean;
+  start: PantryAddStart | null;
+  step: ShownStep;
+  onStep: (step: Exclude<ShownStep, "start">) => void;
+  onTitle: (title: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTranslations("groceries.pantry");
+  const tActions = useTranslations("common.actions");
+  const locale = useLocale();
+  const rules = useSpellingRules();
+  const words = usePantryOfferWords();
+  const queryClient = useQueryClient();
+  const adding = usePantryAddScreen(items, locale, rules, start);
+  const { field, list } = adding;
+  const { isOffline } = useConnectivity();
+  const hasCamera = useHasCamera();
+  const { offers, matches } = usePantryOffers(field, items, words, { asTyped: true });
+  const [startStep] = useState(() => {
+    const step = adding.startStep();
+
+    return step && { ...step, detail: t("fromYourRecipes") };
+  });
+  const shown =
+    step === "start" ? startStep : typeof step === "object" && !isScan(step) ? step : null;
+  const scanAt = isScan(step) ? step : null;
+  const scanStep = scanAt && adding.scanStep(scanAt.scan);
+  const [another, setAnother] = useState(false);
+  const blank = field.draft.trim() === "";
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const onList = step === null;
+  const scanTitle =
+    scanStep === null
+      ? ""
+      : scanStep.food !== null && !scanAt?.changing
+        ? foodDisplayName(scanStep.food, locale)
+        : t(scanStep.scan.looking ? "lookingUp" : "whichFood");
+  const back = isScan(step) ? step.back : null;
+  const gone = isScan(step) && scanStep === null;
+  // A food's step of the household left goes back to the list.
+  const left = shown !== null && !mayRestore(queryClient, shown);
+  const heldKey = list.held?.key;
+  const onHeld = isScan(step) && step.scan === heldKey;
+  const leave = useEffectEvent(() => {
+    if (gone) onStep(back);
+    if (left) onStep(null);
+    if (heldKey && !onHeld) list.drop();
+  });
+
+  // The field has the focus on opening and on coming back from a food's step.
+  useEffect(() => {
+    if (onList) fieldRef.current?.focus();
+  }, [onList]);
+
+  useEffect(() => onTitle(scanTitle), [onTitle, scanTitle]);
+
+  // A step whose row went goes back; a held scan lives only on its step.
+  useEffect(() => leave(), [gone, left, heldKey, onHeld]);
+
+  // Only the icons shown: the offers, the rows and the open step.
+  useIngredientIcons(
+    adding.askedIcons(
+      offers.map((offer) => offer.ingredientId),
+      shown,
+      scanStep
+    )
+  );
+  /** A row's step or a tile food's: a scanned row's goes back to where it was opened. */
+  const openStep = (
+    from: ToAddRow | ToAddFood,
+    detail: string | undefined,
+    back: ScanAt["back"]
+  ) => {
+    const opened = adding.openStep(from);
+
+    if (!opened) return;
+    onStep("scan" in opened ? { scan: opened.scan, back } : { ...opened.step, detail });
+  };
+
+  // A pick empties a typed field, which takes the pressed tile with it.
+  const toggle = (food: ToAddFood) => {
+    adding.toggle(food);
+    if (!blank) fieldRef.current?.focus();
+  };
+  const add = () => {
+    const saved = adding.add(matches);
+
+    if (!saved) return;
+    // Rows or a text that can't be added stay, for the member to finish.
+    if (saved.left) {
+      if (step === null) fieldRef.current?.focus();
+    } else onClose();
+  };
+  const isAdded = (food: ToAddFood) => list.rowOf(food) !== undefined;
+  const toAddList = (from: "scanner" | null) => (
+    <ToAddList
+      iconOf={adding.iconOf}
+      packs={list.packs}
+      rows={list.rows}
+      onOpen={(row) => openStep(row, undefined, from)}
+      onRemove={(row) => {
+        list.remove(row.key);
+        if (from === null) fieldRef.current?.focus();
+      }}
+    />
+  );
+  const footer = (
+    <Panel.Footer>
+      <ActionButtonGroup
+        start={
+          step === "scanner" ? (
+            <UiSwitch
+              data-testid="pantry-add-multiple"
+              isSelected={another}
+              onValueChange={setAnother}
+            >
+              <AddMultipleLabel />
+            </UiSwitch>
+          ) : undefined
+        }
+      >
+        <ActionButton
+          action={step === "scanner" ? "save" : "add"}
+          data-testid="add-pantry-ingredient"
+          isDisabled={!adding.canAdd}
+          onPress={add}
+        >
+          {step === "scanner" ? tActions("save") : t("add")}
+        </ActionButton>
+      </ActionButtonGroup>
+    </Panel.Footer>
+  );
+
+  const view = (): ReactNode => {
+    if (left) return null;
+    // A row's step or a scan's, which Done leaves for the list or for where the scan came from.
+    const entry = shown?.row
+      ? { step: shown, key: shown.row.key, after: null, change: { ...shown, changing: true } }
+      : scanAt && scanStep && !scanStep.scan.looking
+        ? {
+            step: scanStep,
+            key: `${scanStep.row.key}:${scanStep.food === null}`,
+            after: back,
+            change: { ...scanAt, changing: true },
+          }
+        : null;
+
+    if (entry) {
+      return (
+        <RowEntryStep
+          key={entry.key}
+          detail={shown?.detail}
+          items={items}
+          step={entry.step}
+          onChange={() => onStep(entry.change)}
+          onDone={(stock, food) => {
+            const done = adding.finish(entry.step, stock, food);
+
+            if (done) onStep(entry.after);
+
+            return done;
+          }}
+        />
+      );
+    }
+    if (shown) {
+      return (
+        <EntryStep
+          detail={shown.detail}
+          step={shown}
+          onDone={(stock) => {
+            if (adding.finish(shown, stock)) onStep(null);
+          }}
+        />
+      );
+    }
+    if (gone) return null;
+    if (scanStep) return <LookingStep code={scanStep.scan.code} />;
+    if (step === "scanner") {
+      return (
+        <>
+          <Panel.Body sections data-testid="pantry-scanner">
+            <Viewfinder
+              active={open}
+              offline={isOffline}
+              onScan={(texts) => {
+                const { held } = adding.scanned(texts, another);
+
+                if (held) onStep({ scan: held, back: null });
+              }}
+            />
+            {toAddList("scanner")}
+            <OpenFoodFactsCredit />
+          </Panel.Body>
+          {footer}
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Panel.Body sections data-testid="add-to-pantry-panel">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <PantryField
+                className="min-w-0 flex-1"
+                data-testid="pantry-name"
+                fieldRef={fieldRef}
+                value={field.draft}
+                onChange={field.setDraft}
+                onEnter={add}
+              />
+              {hasCamera ? (
+                <ScanButton offline={isOffline} onPress={() => onStep("scanner")} />
+              ) : null}
+            </div>
+            {hasCamera && isOffline ? <ScanNeedsConnection className="ps-1" /> : null}
+          </div>
+
+          {blank ? (
+            <>
+              {toAddList(null)}
+              <FromYourRecipes
+                inPanel
+                isAdded={isAdded}
+                items={items}
+                onOpen={(food) => openStep(food, t("fromYourRecipes"), null)}
+                onToggle={toggle}
+              />
+            </>
+          ) : (
+            <>
+              <OfferTiles
+                isAdded={isAdded}
+                offers={offers}
+                onOpen={(food, stepDetail) => openStep(food, stepDetail, null)}
+                onToggle={toggle}
+              />
+              <StockFields
+                amount={field.amount}
+                expiryDate={field.expiryDate}
+                unit={field.unit}
+                onChange={field.setStock}
+              />
+              {toAddList(null)}
+            </>
+          )}
+        </Panel.Body>
+        {footer}
+      </>
+    );
+  };
+
+  // One live region over every step, so each scan's result is said once wherever it lands.
+  return (
+    <>
+      <ScanResults results={adding.scanResults} />
+      {view()}
+    </>
+  );
+}
+
+/** Each scan's result, said once to a screen reader: its food, or "Which food is this?". */
+function ScanResults({ results }: { results: readonly PantryScanResult[] }) {
+  const t = useTranslations("groceries.pantry");
+
+  return (
+    <div aria-live="polite" className="sr-only">
+      {results.map(({ key, name }) => (
+        <p key={key}>{name ?? t("whichFood")}</p>
+      ))}
+    </div>
+  );
+}
+
+function AddMultipleLabel() {
+  const t = useTranslations("groceries.panel");
+
+  return <span className="text-sm">{t("addMultiple")}</span>;
+}

@@ -18,12 +18,21 @@ import {
   mayRestore,
   shouldPreserveOptimisticUpdate,
 } from "../offline/optimistic-updates";
+import { AFTER_ORDERED_WRITES } from "../offline/outbox-link";
 import { olderThanHeld } from "../offline/version-order";
 import { writeOverRead } from "../offline/write-over-read";
 import { toastFailure, usePlatform } from "../platform";
 import { useTRPC } from "../trpc";
+import { pantryWritesSettled } from "./pantry-merge";
 
 const log = createClientLogger("GroceriesMutations");
+
+/** One at a time, in the order made: each write is sent at the version the one before it bumped in
+ * the cache, so one sent ahead would be refused as stale. */
+const GROCERY_WRITES_SCOPE = { id: "grocery-writes" };
+
+/** In order with the other grocery writes, and Queued behind a Pantry write that waits. */
+const AFTER_PANTRY = { scope: GROCERY_WRITES_SCOPE, trpc: { context: AFTER_ORDERED_WRITES } };
 
 type CreateGroceriesResult =
   | string[]
@@ -423,9 +432,7 @@ export function useGroceriesMutations(): GroceriesMutationsResult {
       stopAwaiting(was.gone);
     },
   };
-  // Versioned writes go one at a time, in the order made: each is sent at the version the one
-  // before it bumped in the cache, so one sent ahead would be refused as stale.
-  const inOrder = { ...settles, scope: { id: "grocery-writes" } };
+  const inOrder = { ...settles, scope: GROCERY_WRITES_SCOPE };
   const reconcileCreated = (result: CreateGroceriesResult, was: Undo) =>
     mayRestore(queryClient, was) &&
     setGroceriesData((prev) => prev && reconcileCreatedGroceries(prev, result, was));
@@ -460,30 +467,44 @@ export function useGroceriesMutations(): GroceriesMutationsResult {
     onSuccess: (result: CreateGroceriesResult, _rows, was) => reconcileCreated(result, was),
   });
   // The same create, from rows already worked out: they go on top as they are.
-  const createManyOptions = trpc.groceries.create.mutationOptions({
-    onSettled: settles.onSettled,
-    onMutate: (rows) => {
-      const optimistic = rows.map((row) =>
-        createOptimisticGrocery({
-          id: row.id ?? createClientId(),
-          name: row.name,
-          amount: typeof row.amount === "number" ? row.amount : null,
-          unit: row.unit,
-          isDone: row.isDone ?? false,
-          storeId: null,
-          recipeIngredientId: row.recipeIngredientId ?? null,
-        })
-      );
+  const createMany = (sent?: typeof AFTER_PANTRY) =>
+    trpc.groceries.create.mutationOptions({
+      ...sent,
+      onSettled: settles.onSettled,
+      onMutate: (rows) => {
+        const optimistic = rows.map((row) =>
+          createOptimisticGrocery({
+            id: row.id ?? createClientId(),
+            name: row.name,
+            amount: typeof row.amount === "number" ? row.amount : null,
+            unit: row.unit,
+            isDone: row.isDone ?? false,
+            storeId: null,
+            recipeIngredientId: row.recipeIngredientId ?? null,
+          })
+        );
 
-      return writeOver(
-        (prev) => ({ ...prev, groceries: [...optimistic, ...prev.groceries] }),
-        optimistic
-      );
+        return writeOver(
+          (prev) => ({ ...prev, groceries: [...optimistic, ...prev.groceries] }),
+          optimistic
+        );
+      },
+      onSuccess: (result: CreateGroceriesResult, _rows, was) => reconcileCreated(result, was),
+      onError: (error, _rows, was) =>
+        rejected(error, was, "The groceries were not saved. Please try again."),
+    });
+  const createManyOptions = createMany();
+  const { mutationFn: sendCreate, ...afterPantryOptions } = createMany(AFTER_PANTRY);
+  // Waits in its turn, so a later edit or deletion of what it creates waits behind it.
+  const createAfterPantryOptions: typeof createManyOptions = {
+    ...afterPantryOptions,
+    mutationFn: async (rows, context) => {
+      await pantryWritesSettled(queryClient);
+      if (!sendCreate) throw new Error("tRPC mutation options came without a mutationFn");
+
+      return sendCreate(rows, context);
     },
-    onSuccess: (result: CreateGroceriesResult, _rows, was) => reconcileCreated(result, was),
-    onError: (error, _rows, was) =>
-      rejected(error, was, "The groceries were not saved. Please try again."),
-  });
+  };
   const createRecurringOptions = trpc.groceries.createRecurring.mutationOptions({
     ...settles,
     // Nothing is written before the answer, which says where the new line goes.
@@ -653,6 +674,7 @@ export function useGroceriesMutations(): GroceriesMutationsResult {
 
   const { mutate: mutateCreate } = useMutation(createOptions);
   const { mutateAsync: mutateCreateMany } = useMutation(createManyOptions);
+  const { mutateAsync: mutateCreateAfterPantry } = useMutation(createAfterPantryOptions);
   const { mutate: mutateCreateRecurring } = useMutation(createRecurringOptions);
   const { mutate: mutateToggle } = useMutation(toggleOptions);
   const { mutate: mutateCheckRecurring } = useMutation(checkRecurringOptions);
@@ -683,7 +705,11 @@ export function useGroceriesMutations(): GroceriesMutationsResult {
     ]);
   };
 
-  const createGroceriesFromData = (groceryDataList: GroceryCreateData[]): Promise<string[]> => {
+  const createGroceriesFromData = (
+    groceryDataList: GroceryCreateData[],
+    { afterPantry = false } = {}
+  ): Promise<string[]> => {
+    const mutateRows = afterPantry ? mutateCreateAfterPantry : mutateCreateMany;
     const rows = groceryDataList.map((g) => ({
       id: createClientId(),
       name: g.name,
@@ -694,7 +720,7 @@ export function useGroceriesMutations(): GroceriesMutationsResult {
       lineFoodId: g.lineFoodId ?? null,
     }));
 
-    return mutateCreateMany(rows).then(
+    return mutateRows(rows).then(
       (result: CreateGroceriesResult) => normalizeCreateResult(result).ids,
       (error: unknown) => {
         // Queued: the optimistic rows hold and their ids are the ones Replay inserts (ADR-0003),
@@ -709,9 +735,10 @@ export function useGroceriesMutations(): GroceriesMutationsResult {
     raw: string,
     pattern: RecurrencePattern,
     storeId?: string | null,
-    purchaseAmount?: number | null
+    purchaseAmount?: number | null,
+    groceryId?: string
   ): void => {
-    const { name, amount, unit } = parse(raw);
+    const { name, amount, unit } = parse(raw, groceryId);
 
     mutateCreateRecurring({
       // Client-minted id for the recurring row, honoured on insert (ADR-0003).

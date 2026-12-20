@@ -1,0 +1,143 @@
+# The recipe page on the iPhone Duo: closed, the tabs' ends clear the glass Cook and swipes end at the
+# Library; unfolded (only where Maestro's taps land), steps swipe with the ingredients in view.
+appId: dev.norish.app
+---
+- runFlow:
+    file: subflows/start.yaml
+    env:
+      RECIPES: '[{"name": "Folded Stew", "key": "stew", "calories": 420, "tags": ["easy", "one-pot", "winter"], "categories": ["Dinner"], "ingredients": ["2 onions", "3 carrots", "500 g beef", "1 l stock", "2 tbsp flour"], "steps": ["Chop the onions and the carrots into even pieces. Keep an eye on the pot and stir it every few minutes, so that nothing catches at the bottom.", "Brown the beef in batches over a high heat. Keep an eye on the pot and stir it every few minutes, so that nothing catches at the bottom.", "Stir in the flour and cook it for a minute. Keep an eye on the pot and stir it every few minutes, so that nothing catches at the bottom.", "Pour in the stock and bring it to a simmer. Keep an eye on the pot and stir it every few minutes, so that nothing catches at the bottom.", "Cover and simmer gently until the beef is tender. Keep an eye on the pot and stir it every few minutes, so that nothing catches at the bottom.", "Season and rest it before serving. Keep an eye on the pot and stir it every few minutes, so that nothing catches at the bottom."]}]'
+- extendedWaitUntil:
+    visible:
+      id: recipe-card-${output.stew}
+    timeout: 20000
+- tapOn:
+    id: recipe-card-${output.stew}
+- extendedWaitUntil:
+    visible:
+      id: recipe-screen
+    timeout: 20000
+- runFlow:
+    when:
+      notVisible:
+        id: recipe-pinned-pane
+    commands:
+      # At rest, Info takes the tap, not the glass Cook beside it.
+      - tapOn:
+          id: recipe-tab-info
+      - assertVisible:
+          id: recipe-panel-info
+      - assertNotVisible:
+          id: cook-mode
+      - tapOn:
+          id: recipe-tab-steps
+      # The page ends clear of the glass Cook: the last step takes the tap.
+      - scroll
+      - scroll
+      - tapOn:
+          id: recipe-step-6-toggle
+      - assertVisible:
+          id: recipe-step-6-toggle
+          selected: true
+      - assertNotVisible:
+          id: cook-mode
+      # The switch is gone with the page; swiped to from the steps' end, each tab starts under it.
+      - assertNotVisible:
+          id: recipe-tabs
+      - swipe:
+          from:
+            id: recipe-step-6-toggle
+          direction: LEFT
+      - extendedWaitUntil:
+          visible:
+            id: recipe-tab-info
+            selected: true
+          timeout: 5000
+      - swipe:
+          from:
+            id: recipe-classification
+          direction: RIGHT
+      - extendedWaitUntil:
+          visible:
+            id: recipe-tab-steps
+            selected: true
+          timeout: 5000
+      # Up there iOS takes a tap as scroll to the top, yet taps on tabs in a row and one right above
+      # them never bring the title back.
+      - tapOn:
+          id: recipe-tab-info
+      - tapOn:
+          id: recipe-tab-steps
+      - assertVisible:
+          id: recipe-tab-steps
+          selected: true
+      - tapOn:
+          point: 40%,1%
+      - assertNotVisible:
+          id: recipe-name
+      - swipe:
+          from:
+            id: recipe-step-1-toggle
+          direction: RIGHT
+      - extendedWaitUntil:
+          visible:
+            id: recipe-tab-ingredients
+            selected: true
+          timeout: 5000
+      # On the first tab it goes back. iOS's own gesture springs back from a swipe that starts mid-row.
+      - swipe:
+          start: 10%, 60%
+          end: 90%, 60%
+      - extendedWaitUntil:
+          visible:
+            id: recipe-card-${output.stew}
+          timeout: 5000
+      - assertNotVisible:
+          id: recipe-screen
+- runFlow:
+    when:
+      visible:
+        id: recipe-pinned-pane
+    commands:
+      # The right column scrolls to its end with the ingredients still in view.
+      - scroll
+      - scroll
+      - tapOn:
+          id: recipe-step-6-toggle
+      - assertVisible:
+          id: recipe-step-6-toggle
+          selected: true
+      - assertNotVisible:
+          id: cook-mode
+      - assertVisible:
+          id: recipe-ingredient-0
+      - assertNotVisible:
+          id: recipe-tabs
+      # Swipes in the right column go between its two tabs, beside the ingredients.
+      - swipe:
+          from:
+            id: recipe-step-6-toggle
+          direction: LEFT
+      - extendedWaitUntil:
+          visible:
+            id: recipe-tab-info
+            selected: true
+          timeout: 5000
+      - assertVisible:
+          id: recipe-ingredient-0
+      - swipe:
+          from:
+            id: recipe-classification
+          direction: RIGHT
+      - extendedWaitUntil:
+          visible:
+            id: recipe-tab-steps
+            selected: true
+          timeout: 5000
+      - assertVisible:
+          id: recipe-ingredient-0
+      - tapOn:
+          id: recipe-tab-info
+      - assertVisible:
+          id: recipe-panel-info
+      - assertVisible:
+          id: recipe-ingredient-0

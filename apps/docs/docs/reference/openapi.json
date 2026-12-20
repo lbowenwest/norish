@@ -521,6 +521,13 @@
                       "minimum": -2147483648,
                       "maximum": 2147483647
                     },
+                    "siteIcon": {
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "recipeIngredients": {
                       "type": "array",
                       "items": {
@@ -974,6 +981,7 @@
                     "createdAt",
                     "updatedAt",
                     "version",
+                    "siteIcon",
                     "recipeIngredients",
                     "steps",
                     "tags",
@@ -1713,6 +1721,13 @@
                               "minimum": -2147483648,
                               "maximum": 2147483647
                             },
+                            "siteIcon": {
+                              "default": null,
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
                             "recipeIngredients": {
                               "type": "array",
                               "items": {
@@ -2166,6 +2181,7 @@
                             "createdAt",
                             "updatedAt",
                             "version",
+                            "siteIcon",
                             "recipeIngredients",
                             "steps",
                             "tags",
@@ -2804,6 +2820,35 @@
                             "type": "number",
                             "minimum": 0,
                             "maximum": 1
+                          },
+                          "pantryExpiring": {
+                            "description": "The pantry entry that ranks the recipe up, the soonest of its lines to expire within a week. Only lists filtered to the pantry in the app carry it.",
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "localeNames": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "expiryDate": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "localeNames",
+                              "expiryDate"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -3646,6 +3691,35 @@
                               "type": "number",
                               "minimum": 0,
                               "maximum": 1
+                            },
+                            "pantryExpiring": {
+                              "description": "The pantry entry that ranks the recipe up, the soonest of its lines to expire within a week. Only lists filtered to the pantry in the app carry it.",
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "localeNames": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "expiryDate": {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "localeNames",
+                                "expiryDate"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -4022,6 +4096,35 @@
                               "type": "number",
                               "minimum": 0,
                               "maximum": 1
+                            },
+                            "pantryExpiring": {
+                              "description": "The pantry entry that ranks the recipe up, the soonest of its lines to expire within a week. Only lists filtered to the pantry in the app carry it.",
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "localeNames": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
+                                "expiryDate": {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "localeNames",
+                                "expiryDate"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [

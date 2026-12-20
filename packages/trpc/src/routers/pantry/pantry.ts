@@ -1,26 +1,54 @@
 import { TRPCError } from "@trpc/server";
 
-import type { PantryIngredientDto, PantrySuggestionDto } from "@norish/shared/contracts";
+import type {
+  PantryBarcodeDto,
+  PantryIngredientAddInput,
+  PantryIngredientDto,
+  PantrySuggestionDto,
+} from "@norish/shared/contracts";
 import {
-  deletePantryIngredient,
   listPantryIngredientsByHousehold,
   listPantrySuggestions,
-  ownPantryIngredientExists,
+  removePantryFood,
+  savePantryFood,
 } from "@norish/db/repositories/pantry";
+import { getUnits } from "@norish/shared-server/config/server-config-loader";
+import { barcodeTeaching, readBarcode } from "@norish/shared-server/ingredients/barcodes";
 import { addPickedToPantry, addToPantry } from "@norish/shared-server/ingredients/pantry";
 import { trpcLogger as log } from "@norish/shared-server/logger";
 import { pantry } from "@norish/shared-server/realtime/pantry";
 import {
+  PantryBarcodeReadSchema,
+  PantryFoodSaveSchema,
   PantryIngredientAddSchema,
   PantryIngredientRemoveSchema,
 } from "@norish/shared/contracts/zod";
+import {
+  groupPantryEntries,
+  isInPantry,
+  pantryStock,
+  withStoredUnit,
+  withStoredUnits,
+} from "@norish/shared/lib/pantry";
+import { readerToday } from "@norish/shared/lib/reader-today";
 
+import type { AuthedProcedureContext } from "../../middleware";
 import { authedProcedure } from "../../middleware";
 import { router } from "../../trpc";
 
-/** The household's Pantry in one round trip. */
-const list = authedProcedure.query(async ({ ctx }): Promise<PantryIngredientDto[]> => {
+/** The household's Pantry in one round trip, every entry of it. */
+const entries = authedProcedure.query(async ({ ctx }): Promise<PantryIngredientDto[]> => {
   return listPantryIngredientsByHousehold(ctx.householdId);
+});
+
+/** `entries` for the 0.28 app, which takes each as a food at home: one at home for each food. */
+const list = authedProcedure.query(async ({ ctx }): Promise<PantryIngredientDto[]> => {
+  const today = readerToday(ctx.readerTimeZone);
+  const held = await listPantryIngredientsByHousehold(ctx.householdId);
+
+  return groupPantryEntries(held).flatMap(
+    (food) => food.find((entry) => isInPantry(entry, today)) ?? []
+  );
 });
 
 /** The foods the household's own recipes use that its Pantry does not cover, most used first. */
@@ -28,21 +56,42 @@ const suggestions = authedProcedure.query(async ({ ctx }): Promise<PantrySuggest
   return listPantrySuggestions(ctx.householdId);
 });
 
+/** What a scanned code means to the household: its food and pack size, or null where nothing knows it. */
+const readBarcodeProcedure = authedProcedure
+  .input(PantryBarcodeReadSchema)
+  .query(async ({ ctx, input }): Promise<PantryBarcodeDto | null> => {
+    return readBarcode(ctx.householdId, input.code);
+  });
+
 /**
- * Put a typed or picked food in the Pantry, announcing each item made, and answer the first's id:
- * the client's own for a food that was not there (ADR-0003), else the item the household has.
+ * Puts a typed or picked food in the Pantry, announcing each entry made or added to. The first is
+ * under the client's own id where it is new (ADR-0003), else it is the one the add folded into.
  */
-const add = authedProcedure.input(PantryIngredientAddSchema).mutation(async ({ ctx, input }) => {
+async function putIn(
+  ctx: Pick<AuthedProcedureContext, "user" | "householdId" | "readerTimeZone">,
+  input: PantryIngredientAddInput
+) {
   const id = input.id ?? crypto.randomUUID();
-  const actor = { userId: ctx.user.id, householdId: ctx.householdId };
+  const entry = {
+    userId: ctx.user.id,
+    householdId: ctx.householdId,
+    today: readerToday(ctx.readerTimeZone),
+    stock: withStoredUnit(pantryStock(input), await getUnits()),
+    barcode: input.barcode ? await barcodeTeaching(input.barcode) : undefined,
+  };
   const items =
     "ingredientId" in input
       ? await addPickedToPantry(id, {
-          ...actor,
+          ...entry,
           ingredientId: input.ingredientId,
           recipeIngredientId: input.recipeIngredientId,
         })
-      : await addToPantry(id, { ...actor, name: input.name });
+      : await addToPantry(id, {
+          ...entry,
+          name: input.name,
+          splitCommas: input.splitCommas,
+          oneFood: input.oneFood,
+        });
   const [first] = items;
 
   if (!first) {
@@ -51,41 +100,87 @@ const add = authedProcedure.input(PantryIngredientAddSchema).mutation(async ({ c
       : new TRPCError({ code: "BAD_REQUEST", message: "Names no food" });
   }
 
-  for (const { item, created } of items) {
-    if (!created) continue;
-    log.info({ userId: ctx.user.id, pantryIngredientId: item.id }, "Pantry ingredient added");
-    void pantry.publish("added", { item }, { householdId: ctx.householdId });
+  for (const { item, created, updated, removedIds } of items) {
+    if (!created && !updated) continue;
+    log.info({ userId: ctx.user.id, pantryIngredientId: item.id, created }, "Added to the Pantry");
+    void pantry.publish(
+      created ? "added" : "updated",
+      { item, removedIds },
+      { householdId: ctx.householdId }
+    );
   }
 
-  return first.item.id;
-});
-
-/** A Pantry Ingredient a procedure names is the household's own. */
-async function assertPantryIngredientAccess(householdId: string, id: string): Promise<void> {
-  if (!(await ownPantryIngredientExists(householdId, id))) {
-    throw new TRPCError({ code: "NOT_FOUND", message: "Pantry ingredient not found" });
-  }
+  return {
+    first: first.item,
+    entries: items.map(({ item }) => item),
+    removedIds: items.flatMap(({ removedIds }) => removedIds),
+  };
 }
 
-/** Take a name out of the Pantry: any member of the household may. */
+/** Put a food in, answering its entries as stored and the ids they took the place of. */
+const addFood = authedProcedure
+  .input(PantryIngredientAddSchema)
+  .mutation(async ({ ctx, input }) => {
+    const { entries, removedIds } = await putIn(ctx, input);
+
+    return { entries, removedIds };
+  });
+
+/** `addFood` for the 0.28 app, which reads the answer as the first entry's id. */
+const add = authedProcedure
+  .input(PantryIngredientAddSchema)
+  .mutation(async ({ ctx, input }) => (await putIn(ctx, input)).first.id);
+
+function publishRemoved(householdId: string, itemIds: readonly string[]): void {
+  for (const itemId of itemIds) void pantry.publish("removed", { itemId }, { householdId });
+}
+
+/** Apply everything a member changed in one food's panel, or refuse all of it as stale. */
+const saveFood = authedProcedure.input(PantryFoodSaveSchema).mutation(async ({ ctx, input }) => {
+  const { householdId } = ctx;
+  const userId = ctx.user.id;
+  const outcome = await savePantryFood(withStoredUnits(input, await getUnits()), {
+    userId,
+    householdId,
+    today: readerToday(ctx.readerTimeZone),
+  });
+
+  if (!outcome.applied) {
+    log.info({ userId, pantryIngredientId: input.id }, "Ignoring stale Pantry save");
+
+    return { success: true, stale: true, removedIds: [] };
+  }
+  const { updated, added, removedIds } = outcome.value;
+
+  log.info({ userId, pantryIngredientId: input.id, removedIds }, "Pantry food saved");
+  for (const item of updated) void pantry.publish("updated", { item, removedIds }, { householdId });
+  for (const item of added) void pantry.publish("added", { item, removedIds }, { householdId });
+  // Each entry left of the food says what is gone; where none changed, that is told by itself.
+  if (updated.length + added.length === 0) publishRemoved(householdId, removedIds);
+
+  return { success: true, stale: false, removedIds };
+});
+
+/** Take a food out of the Pantry, all its entries, whatever they are now: for a client that removes
+ * one entry by id. */
 const remove = authedProcedure
   .input(PantryIngredientRemoveSchema)
-  .mutation(async ({ ctx, input }) => {
-    await assertPantryIngredientAccess(ctx.householdId, input.id);
+  .mutation(async ({ ctx, input: { id } }) => {
+    const removedIds = await removePantryFood(id, ctx.householdId);
 
-    const removed = await deletePantryIngredient(input.id, ctx.householdId);
+    log.info({ userId: ctx.user.id, pantryIngredientIds: removedIds }, "Pantry food removed");
+    publishRemoved(ctx.householdId, removedIds);
 
-    if (removed) {
-      log.info({ userId: ctx.user.id, pantryIngredientId: input.id }, "Pantry ingredient removed");
-      void pantry.publish("removed", { itemId: input.id }, { householdId: ctx.householdId });
-    }
-
-    return input.id;
+    return { success: true, stale: false };
   });
 
 export const pantryProcedures = router({
+  entries,
   list,
   suggestions,
+  readBarcode: readBarcodeProcedure,
+  addFood,
   add,
+  saveFood,
   remove,
 });

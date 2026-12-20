@@ -2,7 +2,6 @@ import { QuerySeed } from "@/components/query-seed";
 import { readerRecipeSeeds } from "@/lib/reader-recipe-seeds";
 import { readRequestProfile } from "@/lib/request-profile";
 
-import { hiddenItemVisibility } from "@norish/shared-react/reader";
 import { deviceBlocks } from "@norish/shared/contracts/zod/device-preferences";
 
 export default async function RecipeLayout({ children, params }: LayoutProps<"/recipes/[id]">) {
@@ -25,7 +24,7 @@ export default async function RecipeLayout({ children, params }: LayoutProps<"/r
           ...readerRecipeSeeds(trpc, client),
           // So a size is drawn like a unit in the first frame, server and browser alike.
           client.query(trpc.config.ingredientWords.queryOptions()),
-          hiddenItemVisibility(hiddenItems).showCookbooks &&
+          !hiddenItems.includes("cookbooks") &&
             client.query(trpc.cookbooks.forRecipe.queryOptions({ recipeId: id })),
         ];
       }}

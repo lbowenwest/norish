@@ -1,6 +1,11 @@
 import React from "react";
 import { View } from "react-native";
-import { GestureDetector, Pressable, useNativeGesture } from "react-native-gesture-handler";
+import {
+  InterceptingGestureDetector,
+  Pressable,
+  useNativeGesture,
+  VirtualGestureDetector,
+} from "react-native-gesture-handler";
 import Animated, {
   useAnimatedReaction,
   useAnimatedRef,
@@ -9,12 +14,15 @@ import Animated, {
   useScrollOffset,
   useSharedValue,
 } from "react-native-reanimated";
+import { PlainEdgesMarker } from "@/components/tab-list-marker";
+import { timedTo } from "@/lib/motion/timed";
+import { useWindowLayout } from "@/lib/window-layout";
 import { useIntl } from "react-intl";
 
 import type { ResolvedCookingModeStep } from "@norish/shared-react/recipes";
 
 import type { StepPager } from "../hooks/use-step-pager";
-import { PEEK_MAX_HEIGHT, PEEK_SLOT, slotPose } from "../utils/cook-pager";
+import { slotPose, stepRoom } from "../utils/cook-pager";
 import { PeekBody, StepBody } from "./cook-step-body";
 
 /** One step, posed by its distance from the pager's position: full in the middle or as its
@@ -33,19 +41,34 @@ export function StepSlot({
   onPeekPress: () => void;
 }) {
   const intl = useIntl();
+  // Unfolded the step starts at the column's top, under its previous step's peek.
+  const { unfolded } = useWindowLayout();
   const side = index - current;
   const isCurrent = side === 0;
-  const isPeek = Math.abs(side) === 1;
+  const isPeek = side === -1 || (side === 1 && pager.bottomSlot > 0);
   const peekHeight = useSharedValue(0);
   const viewport = useSharedValue(0);
   const content = useSharedValue(0);
+  const stepHeight = useSharedValue(0);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const scrollAt = useScrollOffset(scrollRef);
   // The step's scroll and the column's pan run together; the pan pages only from a scroll edge.
   const scroll = useNativeGesture({ simultaneousWith: pager.pan });
   const pose = useDerivedValue(() =>
-    slotPose(index - pager.position.get(), pager.height.get(), peekHeight.get())
+    slotPose(
+      index - pager.position.get(),
+      pager.height.get(),
+      peekHeight.get(),
+      pager.topSlot,
+      pager.bottomSlot,
+      pager.room.get()
+    )
   );
+  const topSlot = index === 0 ? pager.firstTop : pager.topSlot;
+  const clipStyle = useAnimatedStyle(() => ({
+    top: topSlot * pager.room.get(),
+    bottom: pager.bottomSlot * pager.room.get(),
+  }));
   const fullStyle = useAnimatedStyle(() => {
     const { y, scale, fullOpacity } = pose.get();
 
@@ -65,19 +88,23 @@ export function StepSlot({
       if (!edge) return;
       pager.scrollAt.set(edge.at);
       pager.scrollMax.set(edge.max);
-    },
-    [isCurrent]
+    }
+  );
+
+  // The current step is drawn whole: the peeks give way as it grows and come back as it shrinks.
+  useAnimatedReaction(
+    () =>
+      isCurrent ? stepRoom(pager.height.get(), stepHeight.get(), topSlot, pager.bottomSlot) : null,
+    (room, previous) => {
+      if (room !== null && room !== previous) pager.room.set(timedTo(room, 200));
+    }
   );
 
   return (
     <View className="absolute inset-0" style={{ pointerEvents: "box-none" }}>
-      <View
+      <Animated.View
         className="absolute inset-x-0 overflow-hidden"
-        style={{
-          top: PEEK_SLOT,
-          bottom: PEEK_SLOT,
-          pointerEvents: isCurrent ? "box-none" : "none",
-        }}
+        style={[{ pointerEvents: isCurrent ? "box-none" : "none" }, clipStyle]}
       >
         <Animated.View
           accessibilityElementsHidden={!isCurrent}
@@ -86,28 +113,40 @@ export function StepSlot({
           style={[{ transformOrigin: "left center" }, fullStyle]}
           testID={isCurrent ? "cook-step" : undefined}
         >
-          <GestureDetector gesture={scroll}>
-            <Animated.ScrollView
-              ref={scrollRef}
-              bounces={false}
-              contentContainerClassName="grow justify-center"
-              scrollEnabled={isCurrent}
-              showsVerticalScrollIndicator={false}
-              onContentSizeChange={(_, height) => content.set(height)}
-              onLayout={(event) => viewport.set(event.nativeEvent.layout.height)}
-            >
-              <StepBody step={step} />
-            </Animated.ScrollView>
-          </GestureDetector>
+          {/* The marker must be the scroll view's parent; a virtual detector adds no view between. */}
+          <InterceptingGestureDetector>
+            <PlainEdgesMarker>
+              <VirtualGestureDetector gesture={scroll}>
+                <Animated.ScrollView
+                  ref={scrollRef}
+                  bounces={false}
+                  contentContainerClassName={unfolded ? "grow" : "grow justify-center"}
+                  scrollEnabled={isCurrent}
+                  showsVerticalScrollIndicator={false}
+                  onContentSizeChange={(_, height) => content.set(height)}
+                  onLayout={(event) => viewport.set(event.nativeEvent.layout.height)}
+                >
+                  {/* Its own height, which the grown content container would hide. Unfolded, step 1's
+                      text rises over its top padding to the column's 22 pt line. */}
+                  <View
+                    className={unfolded && index === 0 ? "-mt-1.5" : undefined}
+                    onLayout={(event) => stepHeight.set(event.nativeEvent.layout.height)}
+                  >
+                    <StepBody step={step} />
+                  </View>
+                </Animated.ScrollView>
+              </VirtualGestureDetector>
+            </PlainEdgesMarker>
+          </InterceptingGestureDetector>
         </Animated.View>
-      </View>
+      </Animated.View>
       <Animated.View
         accessibilityElementsHidden={!isPeek}
         className="absolute inset-x-0 top-0"
         importantForAccessibility={isPeek ? "auto" : "no-hide-descendants"}
         style={[
           {
-            maxHeight: PEEK_MAX_HEIGHT,
+            maxHeight: pager.peekMaxHeight,
             overflow: "hidden",
             transformOrigin: "left center",
             pointerEvents: isPeek ? "auto" : "none",

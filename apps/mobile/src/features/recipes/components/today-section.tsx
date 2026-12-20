@@ -1,6 +1,7 @@
 import type { ScrollViewInstance } from "react-native";
 import React, { useRef } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { useWindowLayout } from "@/lib/window-layout";
 import { Skeleton } from "heroui-native";
 import { useIntl } from "react-intl";
 
@@ -22,9 +23,13 @@ type Today = ReturnType<typeof useTodaysMeals>;
 function TodayRow({ today }: { today: Today }) {
   const { itemsBySlot, visibleSlots } = today;
   const step = useTodayCardStep();
+  // Unfolded, every slot's card fits: the row neither opens part-way along nor snaps.
+  const { unfolded } = useWindowLayout();
   const rowRef = useRef<ScrollViewInstance>(null);
   const draggingRef = useRef(false);
   const opensAt = () => {
+    if (unfolded) return 0;
+
     const next = firstSlotFrom(visibleSlots, nextMealSlot(new Date().getHours()));
 
     return Math.max(next ? visibleSlots.indexOf(next) : 0, 0) * step;
@@ -37,13 +42,14 @@ function TodayRow({ today }: { today: Today }) {
 
   return (
     <ScrollView
+      key={unfolded ? "unfolded" : "closed"}
       ref={rowRef}
       horizontal
       contentContainerClassName={`${TODAY_ROW_GAP} px-5 pt-[18px]`}
       contentOffset={{ x: opensAt(), y: 0 }}
       decelerationRate="fast"
       showsHorizontalScrollIndicator={false}
-      snapToOffsets={visibleSlots.map((_, index) => index * step)}
+      snapToOffsets={unfolded ? undefined : visibleSlots.map((_, index) => index * step)}
       testID="today-row"
       onMomentumScrollEnd={() => (draggingRef.current = false)}
       onScrollBeginDrag={() => (draggingRef.current = true)}
@@ -67,6 +73,8 @@ function TodayRow({ today }: { today: Today }) {
 /** Today's date, then its slots; a skeleton the size of the cards until the plan is known. */
 export function TodaySection({ today }: { today: Today }) {
   const intl = useIntl();
+  // Closed the row shows three cards, the last cut off; unfolded all four slots.
+  const { unfolded } = useWindowLayout();
 
   return (
     <View testID="today-section">
@@ -83,7 +91,7 @@ export function TodaySection({ today }: { today: Today }) {
           className={`flex-row overflow-hidden px-5 pt-[18px] ${TODAY_ROW_GAP}`}
           testID="today-skeleton"
         >
-          {[0, 1, 2].map((key) => (
+          {Array.from({ length: unfolded ? 4 : 3 }, (_, key) => (
             <Skeleton key={key} className={TODAY_CARD} />
           ))}
         </View>

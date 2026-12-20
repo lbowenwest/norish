@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 import { PressableScale } from "@/components/pressable-scale";
 import { Button, Host, Image, Rectangle } from "@expo/ui/swift-ui";
 import {
+  accessibilityAddTraits,
   accessibilityIdentifier,
   accessibilityLabel,
   buttonBorderShape,
@@ -19,7 +20,8 @@ import { useIntl } from "react-intl";
 export function GlassSurface({ radius, tint }: { radius: number; tint?: string }) {
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Host style={StyleSheet.absoluteFill}>
+      {/* Over the home indicator the Host would cut the glass short of its control. */}
+      <Host ignoreSafeArea="all" style={StyleSheet.absoluteFill}>
         <Rectangle
           modifiers={[
             foregroundStyle("#00000000"),
@@ -102,14 +104,15 @@ function Glyph({
   );
 }
 
-/** A native glass circle with one SF Symbol, as a sheet's close or a button over a photo.
- * Without `onPress` it is inert, hidden from accessibility, for a glyph in a row that is the press target. */
+/** A glass circle with one SF Symbol; `selected` tells a screen reader a toggle is on. Without
+ * `onPress` it is an inert glyph, hidden from accessibility, in a row that takes the press. */
 export function GlassIconButton({
   symbol,
   label,
   testID,
   size = "regular",
   color,
+  selected = false,
   onPress,
 }: {
   symbol: ComponentProps<typeof Image>["systemName"];
@@ -118,6 +121,7 @@ export function GlassIconButton({
   size?: keyof typeof SIZES;
   /** The glyph's theme colour where the foreground does not read, as on a black viewer. */
   color?: "accent-foreground";
+  selected?: boolean;
   onPress?: () => void;
 }) {
   const button = (
@@ -125,7 +129,12 @@ export function GlassIconButton({
       <Button
         modifiers={
           label && testID
-            ? [...GLASS_CIRCLE, accessibilityLabel(label), accessibilityIdentifier(testID)]
+            ? [
+                ...GLASS_CIRCLE,
+                accessibilityLabel(label),
+                accessibilityIdentifier(testID),
+                ...(selected ? [accessibilityAddTraits(["isSelected"])] : []),
+              ]
             : GLASS_CIRCLE
         }
         onPress={onPress}

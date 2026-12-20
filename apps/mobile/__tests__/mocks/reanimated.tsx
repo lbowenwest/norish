@@ -1,15 +1,30 @@
 // The react-native-reanimated surface the app's component tests render through: `vi.mock` it
 // with `() => import(".../__tests__/mocks/reanimated")`. Animations are inert; interpolate is real.
 import type { ReactNode } from "react";
-import React from "react";
+import React, { useState } from "react";
 
-const host = ({ testID, children }: { testID?: string; children?: ReactNode }) => (
-  <div data-testid={testID}>{children}</div>
+const host = ({
+  testID,
+  accessibilityElementsHidden,
+  children,
+}: {
+  testID?: string;
+  accessibilityElementsHidden?: boolean;
+  children?: ReactNode;
+}) => (
+  <div aria-hidden={accessibilityElementsHidden} data-testid={testID}>
+    {children}
+  </div>
 );
 // Layout animation builders chain (`FadeIn.duration(200).reduceMotion(...)`) to the same inert one.
 const animation: object = new Proxy(() => animation, { get: () => () => animation });
 const sharedValue = <T,>(value: T) => {
-  const box = { value, get: () => box.value, set: (next: T) => void (box.value = next) };
+  const box = {
+    value,
+    get: () => box.value,
+    set: (next: T) => void (box.value = next),
+    modify: (change: (current: T) => T) => void (box.value = change(box.value)),
+  };
 
   return box;
 };
@@ -27,7 +42,7 @@ export const LinearTransition = animation;
 export const ZoomIn = animation;
 export const ZoomOut = animation;
 export const useReducedMotion = () => false;
-export const useSharedValue = sharedValue;
+export const useSharedValue = <T,>(value: T) => useState(() => sharedValue(value))[0];
 export const useDerivedValue = <T,>(compute: () => T) => sharedValue(compute());
 export const useAnimatedStyle = () => ({});
 export const useAnimatedReaction = () => {};
@@ -38,6 +53,7 @@ export const withTiming = (value: number) => value;
 export const withSequence = (...values: number[]) => values[values.length - 1];
 export const withDelay = (_delay: number, value: number) => value;
 export const cancelAnimation = () => {};
+export const scrollTo = () => {};
 export const useAnimatedScrollHandler = () => undefined;
 export const Easing = {
   bezierFn: () => (t: number) => t,

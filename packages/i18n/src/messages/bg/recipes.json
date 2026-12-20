@@ -51,7 +51,8 @@
     "addToCalendar": "Добави в календара",
     "deleteRecipe": "Изтрий рецептата",
     "recipeOptions": "Опции за рецептата",
-    "pantryCoverage": "{percent} от съставките са вкъщи"
+    "pantryCoverage": "{percent} от съставките са вкъщи",
+    "expiringFood": "{expiry}: {food}"
   },
   "detail": {
     "viewOriginal": "Виж оригиналната рецепта",
@@ -60,9 +61,10 @@
     "showMore": "Покажи повече",
     "showLess": "Покажи по-малко",
     "steps": "Стъпки",
+    "stepIngredients": "{count, plural, one {# съставка} other {# съставки}}",
+    "ratingSummary": "<b>{average}</b> · {count, plural, one {# оценка} other {# оценки}}",
     "notes": "Бележки",
     "addToGroceries": "Добави в продуктите",
-    "ratingPrompt": "Какво мислиш за тази рецепта?",
     "notFound": "Рецептата не е намерена",
     "offline": "Тази рецепта изисква връзка",
     "notFoundMessage": "Тази рецепта не съществува или нямаш права да я преглеждаш.",
@@ -80,7 +82,10 @@
     "increaseServings": "Повече порции",
     "multiplier": "Множител",
     "rateStars": "Оценка {count} от 5",
-    "stepPhoto": "Снимка на стъпката"
+    "stepPhoto": "Снимка на стъпката",
+    "rating": "Оценка",
+    "info": "Инфо",
+    "sections": "Раздели на рецептата"
   },
   "actions": {
     "plan": "Планирай",
@@ -284,14 +289,13 @@
     "saturatedFat": "от които наситени мастни киселини",
     "sugars": "от които захари",
     "sodium": "Натрий",
-    "moreNutrients": "Още хранителни вещества",
-    "fewerNutrients": "По-малко хранителни вещества",
+    "details": "Подробности",
+    "barLabel": "Калории по хранителни вещества: {shares}",
     "starredMayBeHigher": "Не всяка съставка има тази стойност, затова стойностите с * може да са по-високи",
     "referenceIntake": "% от дневния референтен прием за възрастен ({calories} kcal)",
     "showingPortions": "Показани стойности за {count} {count, plural, one {порция} other {порции}}",
     "estimated": "Приблизително",
     "leftOut": "{count, plural, one {# ред не е отчетен} other {# реда не са отчетени}}",
-    "leftOutStarred": "{count, plural, one {# ред не е отчетен} other {# реда не са отчетени}}, затова стойностите с * може да са по-високи",
     "estimatedByAI": "изчислено от ИИ",
     "reasons": {
       "seasoning": "подправка",
@@ -306,8 +310,7 @@
     "decreasePortions": "По-малко порции",
     "increasePortions": "Повече порции",
     "portions": "{count, plural, one {# порция} other {# порции}}",
-    "percentOfReference": "{percent}% от {amount}",
-    "percentOfDailyReference": "{percent}% от дневната референция {amount}"
+    "percentOfReference": "{percent}% от {amount}"
   },
   "measurementSystem": {
     "label": "Мерна система",
@@ -428,11 +431,9 @@
     "servings": "{count, plural, one {порция} other {порции}}"
   },
   "cookingTime": {
-    "title": "Време за приготвяне",
     "prep": "Подготовка",
     "cook": "Готвене",
-    "other": "Друго време",
-    "total": "Общо"
+    "other": "Друго време"
   },
   "cookbooks": {
     "addCookbook": "Добави готварска книга",
@@ -452,13 +453,13 @@
     "panelTitle": "Добави в готварска книга",
     "newWithRecipe": "Нова готварска книга с тази рецепта",
     "noneEditable": "Няма готварски книги, които можете да редактирате.",
-    "cardTitle": "В готварски книги",
     "removeFromCookbook": "Премахни от готварската книга",
     "noMatchingMembers": "Няма рецепти, отговарящи на филтрите ви, в тази готварска книга.",
     "membersLabel": "Рецепти в тази готварска книга",
     "showMore": "Покажи още",
     "willBeCreated": "Ще бъде създадена при запазване",
     "manage": "Управление",
+    "more": "+{count} още",
     "addRecipes": "Добави рецепти",
     "addRecipesTitle": "Добави рецепти в {title}",
     "searchRecipes": "Търси рецепти",
