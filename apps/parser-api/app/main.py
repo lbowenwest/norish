@@ -19,6 +19,9 @@ from recipe_scrapers._exceptions import NoSchemaFoundInWildMode
 from recipe_scrapers._exceptions import RecipeSchemaNotFound
 from recipe_scrapers._exceptions import RecipeScrapersExceptions
 from recipe_scrapers._exceptions import WebsiteNotImplementedError
+from recipe_scrapers._utils import normalize_string
+
+from .recipe_tabs import extract_tab_steps
 
 
 FailureCode = Literal[
@@ -63,6 +66,7 @@ class ParseSuccess(BaseModel):
     canonicalUrl: HttpUrl | None = None
     parser: ParserMetadata
     recipe: dict[str, Any]
+    preserveRepeatedSteps: bool = False
     media: ParserMedia = Field(default_factory=ParserMedia)
 
 
@@ -181,8 +185,7 @@ def _flatten_images(value: Any) -> list[str]:
     return []
 
 
-def _extract_json_ld_roots(html: str) -> list[Any]:
-    soup = BeautifulSoup(html, "html.parser")
+def _extract_json_ld_roots(soup: BeautifulSoup) -> list[Any]:
     roots: list[Any] = []
 
     for element in soup.select('script[type="application/ld+json"]'):
@@ -202,7 +205,7 @@ def _extract_json_ld_roots(html: str) -> list[Any]:
     return roots
 
 
-def _extract_embedded_videos(html: str, base_url: str) -> list[EmbeddedVideo]:
+def _extract_embedded_videos(roots: list[Any], base_url: str) -> list[EmbeddedVideo]:
     collected: list[EmbeddedVideo] = []
 
     def visit(node: Any) -> None:
@@ -243,7 +246,7 @@ def _extract_embedded_videos(html: str, base_url: str) -> list[EmbeddedVideo]:
         for value in node.values():
             visit(value)
 
-    for root in _extract_json_ld_roots(html):
+    for root in roots:
         visit(root)
 
     deduped: list[EmbeddedVideo] = []
@@ -260,8 +263,9 @@ def _extract_embedded_videos(html: str, base_url: str) -> list[EmbeddedVideo]:
     return deduped
 
 
-def _extract_image_candidates(html: str, recipe: dict[str, Any], base_url: str) -> list[str]:
-    soup = BeautifulSoup(html, "html.parser")
+def _extract_image_candidates(
+    soup: BeautifulSoup, roots: list[Any], recipe: dict[str, Any], base_url: str
+) -> list[str]:
     candidates: list[str] = []
 
     candidates.extend(_flatten_images(recipe.get("image")))
@@ -276,7 +280,7 @@ def _extract_image_candidates(html: str, recipe: dict[str, Any], base_url: str) 
         if content and content.get("content"):
             candidates.append(content["content"])
 
-    for root in _extract_json_ld_roots(html):
+    for root in roots:
         candidates.extend(_flatten_images(root))
 
     return _resolve_url_list(candidates, base_url)
@@ -328,6 +332,10 @@ def _fill_missing_instructions(scraper: Any, recipe: dict[str, Any]) -> None:
     recipe["instructions_list"] = [line for line in instructions.split("\n") if line]
 
 
+def _is_instruction_section(step: Any) -> bool:
+    return isinstance(step, dict) and "HowToSection" in str(step.get("@type"))
+
+
 def _keep_instruction_sections(scraper: Any, recipe: dict[str, Any]) -> None:
     """Hand over the page's schema.org steps as they are when they come in sections.
 
@@ -339,10 +347,94 @@ def _keep_instruction_sections(scraper: Any, recipe: dict[str, Any]) -> None:
     except Exception:
         return
 
-    if isinstance(steps, list) and any(
-        isinstance(step, dict) and "HowToSection" in str(step.get("@type")) for step in steps
-    ):
+    if isinstance(steps, list) and any(_is_instruction_section(step) for step in steps):
         recipe["recipeInstructions"] = steps
+
+
+def _is_empty_instruction_section(section: Any) -> bool:
+    if not _is_instruction_section(section) or section.get("item"):
+        return False
+
+    steps = section.get("itemListElement") or []
+    if isinstance(steps, dict):
+        steps = [steps]
+    return isinstance(steps, list) and all(
+        isinstance(step, dict)
+        and any(
+            step_type in str(step.get("@type"))
+            for step_type in ("HowToStep", "HowToDirection", "ListItem")
+        )
+        and not (step.get("itemListElement") or step.get("item"))
+        and not any(
+            normalize_string(value)
+            for field in ("text", "name")
+            if (value := _trimmed(step.get(field)))
+        )
+        for step in steps
+    )
+
+
+def _instruction_lines(recipe: dict[str, Any]) -> tuple[str, ...]:
+    lines = tuple(
+        line for value in (recipe.get("instructions_list") or []) if (line := _trimmed(value))
+    )
+    if lines:
+        return lines
+    return tuple(
+        line
+        for raw in (_trimmed(recipe.get("instructions")) or "").splitlines()
+        if (line := raw.strip())
+    )
+
+
+def _fill_missing_tab_instructions(
+    recipe: dict[str, Any], soup: BeautifulSoup, *, has_site_instructions: bool
+) -> bool:
+    sections = recipe.get("recipeInstructions") or []
+    if has_site_instructions or not all(
+        _is_empty_instruction_section(section) for section in sections
+    ):
+        return False
+
+    # recipe-scrapers also emits an empty section's heading as a flat instruction.
+    headings = {
+        normalize_string(name)
+        for section in sections
+        if (name := _trimmed(section.get("name") or section.get("Name")))
+    }
+    if any(line not in headings for line in _instruction_lines(recipe)):
+        return False
+
+    ingredients = recipe.get("ingredients")
+    steps = extract_tab_steps(soup, ingredients if isinstance(ingredients, list) else [])
+    if steps:
+        recipe.pop("recipeInstructions", None)
+        recipe.update(instructions="\n".join(steps), instructions_list=steps)
+    return bool(steps)
+
+
+def _scrape_recipe(scraper: Any) -> tuple[dict[str, Any], bool]:
+    # The scraper's own methods and its fallback plugins can both use Schema.org.
+    # Track that read on this request's schema instance while the scraper exports.
+    schema = scraper.schema
+    schema_instructions = schema.instructions
+    schema_results: set[tuple[str, ...]] = set()
+
+    def read_instructions() -> str:
+        instructions = schema_instructions()
+        if isinstance(instructions, str):
+            schema_results.add(_instruction_lines({"instructions": instructions}))
+        return instructions
+
+    schema.instructions = read_instructions
+    try:
+        recipe = scraper.to_json()
+    finally:
+        del schema.instructions
+
+    lines = _instruction_lines(recipe)
+    has_site_instructions = bool(lines and lines not in schema_results)
+    return recipe, has_site_instructions
 
 
 def _map_failure_code(error: Exception) -> FailureCode:
@@ -388,9 +480,14 @@ def parse_recipe(request: ParseRequest) -> ParseResponse:
     try:
         scraper, mode = _run_scraper(request.html, request_url)
         parser = _build_parser_metadata(scraper, mode)
-        recipe = scraper.to_json()
+        recipe, has_site_instructions = _scrape_recipe(scraper)
         _fill_missing_instructions(scraper, recipe)
         _keep_instruction_sections(scraper, recipe)
+        soup = BeautifulSoup(request.html, "html.parser")
+        recovered_from_tabs = _fill_missing_tab_instructions(
+            recipe, soup, has_site_instructions=has_site_instructions
+        )
+        roots = _extract_json_ld_roots(soup)
 
         logger.info(
             "parser scrape success url=%s scraper=%s mode=%s",
@@ -409,9 +506,10 @@ def parse_recipe(request: ParseRequest) -> ParseResponse:
             canonicalUrl=canonical_url,
             parser=parser,
             recipe=recipe,
+            preserveRepeatedSteps=recovered_from_tabs,
             media=ParserMedia(
-                images=_extract_image_candidates(request.html, recipe, request_url),
-                videos=_extract_embedded_videos(request.html, request_url),
+                images=_extract_image_candidates(soup, roots, recipe, request_url),
+                videos=_extract_embedded_videos(roots, request_url),
             ),
         )
 

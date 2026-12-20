@@ -14,6 +14,10 @@ allow clipboard access to get a prompt when you copy a link.
 
 ![Norish asking to import a copied link](/img/screenshots/import-clipboard-prompt.png)
 
+Some sites show ingredients and directions in separate tabs. Norish can recover
+steps from recognized directions panels when the steps are already in the page
+HTML and the recipe scraper finds none.
+
 Enable [video import](../configuration/ai-provider.md#video-import) to import links
 from YouTube, Instagram or TikTok.
 
